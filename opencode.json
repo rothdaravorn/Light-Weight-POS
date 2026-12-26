@@ -1,0 +1,11 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "document-generator": {
+        "type": "local",
+        "command": ["cmd", "/c", "npx", "--yes", "document-generator-mcp@1.0.9"]
+      }
+    }
+  }
+}

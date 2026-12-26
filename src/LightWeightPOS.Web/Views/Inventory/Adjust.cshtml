@@ -1,0 +1,103 @@
+@model InventoryAdjustViewModel
+@{
+    ViewData["Title"] = "Adjust stock";
+    var status = CatalogService.StockStatus(Model.CurrentStock, Model.ReorderThreshold);
+    var reasonItems = Model.Reasons.Select(reason => new SelectListItem(reason, reason)).ToList();
+}
+
+<div class="page-head">
+    <div>
+        <a class="back-link" asp-action="Index">
+            @await Html.PartialAsync("_Icon", "arrow-left")
+            <span>Inventory</span>
+        </a>
+        <h1>Adjust stock</h1>
+        <p class="page-subtitle">Record a stock movement for <strong>@Model.ProductName</strong>. The adjustment and reason are saved together.</p>
+    </div>
+</div>
+
+<div class="adjust-layout">
+    <form id="stock-adjust-form" asp-action="Adjust" asp-route-id="@Model.ProductId" method="post" class="form-stack card form-card" data-stock-adjust-form data-current-stock="@Model.CurrentStock" data-reorder-threshold="@Model.ReorderThreshold">
+        <div asp-validation-summary="ModelOnly" class="validation-summary" role="alert"></div>
+        <input type="hidden" asp-for="ProductId" />
+
+        <div class="form-grid">
+            <div class="field">
+                <label asp-for="Direction"></label>
+                <select asp-for="Direction" class="form-control">
+                    <option value="Add">Add stock (+)</option>
+                    <option value="Remove">Remove stock (−)</option>
+                </select>
+                <span asp-validation-for="Direction" class="field-error"></span>
+                <p class="field-hint">Removals cannot take on-hand stock below zero.</p>
+            </div>
+
+            <div class="field">
+                <label asp-for="Quantity"></label>
+                <input asp-for="Quantity" class="form-control" type="number" step="1" min="1" max="1000000" inputmode="numeric" autofocus />
+                <span asp-validation-for="Quantity" class="field-error"></span>
+                <p class="field-hint">Always a positive number; the direction decides add or remove.</p>
+            </div>
+
+            <div class="field field-span-2">
+                <label asp-for="Reason"></label>
+                <select asp-for="Reason" asp-items="reasonItems" class="form-control"></select>
+                <span asp-validation-for="Reason" class="field-error"></span>
+                <p class="field-hint">Choose the closest match. Reasons make the stock history understandable later.</p>
+            </div>
+
+            <div class="field field-span-2">
+                <label asp-for="Note"></label>
+                <textarea asp-for="Note" class="form-control" rows="3" maxlength="200" placeholder="Optional detail, e.g. delivery invoice number or count sheet reference"></textarea>
+                <span asp-validation-for="Note" class="field-error"></span>
+                <p class="field-hint">Optional, up to 200 characters.</p>
+            </div>
+        </div>
+
+        <div class="stock-preview" aria-live="polite">
+            <div>
+                <span class="stat-label">New on-hand stock</span>
+                <strong id="stock-preview" class="stock-preview-value">@Display.Number(Model.CurrentStock)</strong>
+            </div>
+            <p id="stock-preview-note" class="field-hint">Enter a quantity to preview the new stock level.</p>
+        </div>
+
+        <div class="form-actions">
+            <a class="btn btn-secondary" asp-action="Index">Cancel</a>
+            <button type="submit" class="btn btn-accent btn-lg">
+                @await Html.PartialAsync("_Icon", "check")
+                <span>Save adjustment</span>
+            </button>
+        </div>
+    </form>
+
+    <aside class="card detail-card product-aside" aria-labelledby="adjust-product-heading">
+        <div class="card-head">
+            <div>
+                <p class="eyebrow">Product</p>
+                <h2 id="adjust-product-heading">@Model.ProductName</h2>
+            </div>
+        </div>
+        <div class="item-cell">
+            <small>SKU @Model.ProductSku</small>
+            @if (!Model.IsActive)
+            {
+                <span class="badge badge-neutral">Inactive product</span>
+            }
+        </div>
+        <div class="stat-pair">
+            <div>
+                <span class="stat-label">On hand now</span>
+                <strong class="stat-value">@Display.Number(Model.CurrentStock)</strong>
+            </div>
+            <div>
+                <span class="stat-label">Reorder at</span>
+                <strong class="stat-value">@Display.Number(Model.ReorderThreshold)</strong>
+            </div>
+        </div>
+        <div>
+            <span class="@Display.StockBadgeClass(status)">@Display.StockLabel(status)</span>
+        </div>
+        <p class="detail-note">Every saved adjustment creates an immutable history row with who recorded it, when, and the stock before and after.</p>
+    </aside>
+</div>

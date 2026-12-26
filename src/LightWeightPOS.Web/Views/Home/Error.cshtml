@@ -1,0 +1,27 @@
+@model ErrorViewModel
+@{
+    Layout = "_AuthLayout";
+    ViewData["Title"] = Model.Title;
+    var isSignedIn = User.Identity?.IsAuthenticated == true;
+}
+
+<div class="auth-card auth-card-center">
+    <span class="status-orb status-orb-danger" aria-hidden="true">@await Html.PartialAsync("_Icon", "alert-triangle")</span>
+    <p class="eyebrow">@Model.StatusCode</p>
+    <h1>@Model.Title</h1>
+    <p class="auth-subtitle">@Model.Message</p>
+    @if (!string.IsNullOrWhiteSpace(Model.RequestId))
+    {
+        <p class="request-id">Reference: <code>@Model.RequestId</code></p>
+    }
+    <div class="auth-actions">
+        @if (isSignedIn)
+        {
+            <a class="btn btn-primary" asp-controller="Home" asp-action="Index">Back to my workspace</a>
+        }
+        else
+        {
+            <a class="btn btn-primary" asp-controller="Account" asp-action="Login">Go to sign in</a>
+        }
+    </div>
+</div>

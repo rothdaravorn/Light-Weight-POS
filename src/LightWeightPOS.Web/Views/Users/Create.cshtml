@@ -1,0 +1,69 @@
+@model UserCreateViewModel
+@{
+    ViewData["Title"] = "Add team member";
+    var roleItems = Model.AvailableRoles.Select(role => new SelectListItem(role, role)).ToList();
+}
+
+<div class="page-head">
+    <div>
+        <a class="back-link" asp-action="Index">
+            @await Html.PartialAsync("_Icon", "arrow-left")
+            <span>Team accounts</span>
+        </a>
+        <h1>Add team member</h1>
+        <p class="page-subtitle">Create a sign-in for a cashier, manager or administrator. Share the initial password securely and ask them to keep it private.</p>
+    </div>
+</div>
+
+<div class="narrow-form">
+    <form asp-action="Create" method="post" class="card form-card form-stack">
+        <div asp-validation-summary="ModelOnly" class="validation-summary" role="alert"></div>
+
+        <div class="field">
+            <label asp-for="FullName"></label>
+            <input asp-for="FullName" class="form-control" autocomplete="name" maxlength="100" autofocus />
+            <span asp-validation-for="FullName" class="field-error"></span>
+            <p class="field-hint">Shown on receipts as the cashier and in sales history.</p>
+        </div>
+
+        <div class="field">
+            <label asp-for="Email"></label>
+            <input asp-for="Email" class="form-control" type="email" autocomplete="off" inputmode="email" maxlength="120" placeholder="name@boreymart.local" />
+            <span asp-validation-for="Email" class="field-error"></span>
+            <p class="field-hint">This is the sign-in name. It must be unique.</p>
+        </div>
+
+        <div class="field">
+            <label asp-for="Role"></label>
+            <select asp-for="Role" asp-items="roleItems" class="form-control"></select>
+            <span asp-validation-for="Role" class="field-error"></span>
+            <p class="field-hint">Cashier: sell and view own receipts. Manager: adds catalogue, inventory, reports and discounts. Administrator: adds settings and team management.</p>
+        </div>
+
+        <div class="form-grid">
+            <div class="field">
+                <label asp-for="Password"></label>
+                <input asp-for="Password" class="form-control" autocomplete="new-password" />
+                <span asp-validation-for="Password" class="field-error"></span>
+            </div>
+            <div class="field">
+                <label asp-for="ConfirmPassword"></label>
+                <input asp-for="ConfirmPassword" class="form-control" autocomplete="new-password" />
+                <span asp-validation-for="ConfirmPassword" class="field-error"></span>
+            </div>
+        </div>
+
+        <div class="callout callout-info">
+            @await Html.PartialAsync("_Icon", "shield")
+            <p><strong>Password rules:</strong> at least 10 characters with uppercase, lowercase, a number and a symbol. Five failed sign-in attempts lock the account for five minutes.</p>
+        </div>
+
+        <div class="form-actions">
+            <a class="btn btn-secondary" asp-action="Index">Cancel</a>
+            <button type="submit" class="btn btn-accent btn-lg">
+                @await Html.PartialAsync("_Icon", "plus")
+                <span>Create account</span>
+            </button>
+        </div>
+    </form>
+</div>

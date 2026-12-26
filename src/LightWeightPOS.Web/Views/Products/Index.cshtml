@@ -1,0 +1,178 @@
+@model ProductIndexViewModel
+@{
+    ViewData["Title"] = "Products";
+    var filter = Model.Filter;
+    var isManagement = User.IsInRole(Roles.Administrator) || User.IsInRole(Roles.Manager);
+    var statusValue = filter.IsActive switch { true => "active", false => "inactive", _ => "" };
+    var returnUrl = $"{Context.Request.Path}{Context.Request.QueryString}";
+    var pager = new PagerViewModel
+    {
+        Page = Model.Products.Page,
+        TotalPages = Model.Products.TotalPages,
+        TotalItems = Model.Products.TotalCount,
+        Action = "Index",
+        Controller = "Products",
+        RouteValues = new()
+        {
+            ["search"] = filter.Search,
+            ["categoryId"] = filter.CategoryId?.ToString(CultureInfo.InvariantCulture),
+            ["status"] = statusValue,
+            ["lowStock"] = filter.LowStockOnly ? "true" : null
+        }
+    };
+}
+
+<div class="page-head">
+    <div>
+        <p class="eyebrow">Catalogue</p>
+        <h1>Products</h1>
+        <p class="page-subtitle">@(isManagement ? "Keep names, prices, tax flags and reorder levels current." : "View-only catalogue. Ask a manager if a price or product needs changing.")</p>
+    </div>
+    @if (isManagement)
+    {
+        <div class="page-actions">
+            <a class="btn btn-secondary" asp-controller="Categories" asp-action="Index">
+                @await Html.PartialAsync("_Icon", "tag")
+                <span>Categories</span>
+            </a>
+            <a class="btn btn-accent" asp-action="Create">
+                @await Html.PartialAsync("_Icon", "plus")
+                <span>Add product</span>
+            </a>
+        </div>
+    }
+</div>
+
+<section class="card filter-card" aria-label="Filter products">
+    <form asp-controller="Products" asp-action="Index" method="get" class="filter-bar filter-bar-products">
+        <div class="field field-search">
+            <label for="product-filter-search">Search</label>
+            <input id="product-filter-search" type="search" name="search" value="@filter.Search" class="form-control" placeholder="Name, SKU or barcode" />
+        </div>
+        <div class="field">
+            <label for="product-filter-category">Category</label>
+            <select id="product-filter-category" name="categoryId" class="form-control">
+                <option value="">All categories</option>
+                @foreach (var category in Model.Categories)
+                {
+                    <option value="@category.Id" selected="@(filter.CategoryId == category.Id)">@category.Name@(category.IsActive ? "" : " (inactive)")</option>
+                }
+            </select>
+        </div>
+        <div class="field">
+            <label for="product-filter-status">Status</label>
+            <select id="product-filter-status" name="status" class="form-control">
+                <option value="">All statuses</option>
+                <option value="active" selected="@(statusValue == "active")">Active</option>
+                <option value="inactive" selected="@(statusValue == "inactive")">Inactive</option>
+            </select>
+        </div>
+        <label class="check-row filter-check">
+            <input type="checkbox" name="lowStock" value="true" class="form-check-input" checked="@filter.LowStockOnly" />
+            <span><strong>Low stock only</strong><small>At or below reorder level</small></span>
+        </label>
+        <div class="filter-actions">
+            <button type="submit" class="btn btn-primary">
+                @await Html.PartialAsync("_Icon", "search")
+                <span>Filter</span>
+            </button>
+            <a class="btn btn-ghost" asp-action="Index">Reset</a>
+        </div>
+    </form>
+</section>
+
+<section class="card table-card" aria-labelledby="product-list-heading">
+    <div class="card-head">
+        <div>
+            <h2 id="product-list-heading">Product list</h2>
+            <p class="card-subtitle">@Model.Products.TotalCount @(Model.Products.TotalCount == 1 ? "product" : "products") found@(filter.LowStockOnly ? " · low stock filter on" : string.Empty).</p>
+        </div>
+    </div>
+
+    @if (Model.Products.Items.Count == 0)
+    {
+        <div class="empty-state">
+            <span class="empty-icon">@await Html.PartialAsync("_Icon", "box")</span>
+            <h3>No products match these filters</h3>
+            <p>Try a broader search, a different category, or reset the filters.</p>
+            <a class="btn btn-secondary" asp-action="Index">Reset filters</a>
+        </div>
+    }
+    else
+    {
+        <div class="table-wrap">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th scope="col">Product</th>
+                        <th scope="col">Category</th>
+                        <th scope="col" class="num">Price</th>
+                        <th scope="col">Stock</th>
+                        <th scope="col">Tax</th>
+                        <th scope="col">Status</th>
+                        <th scope="col" class="col-actions"><span class="sr-only">Actions</span></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var item in Model.Products.Items)
+                    {
+                        var stockStatus = CatalogService.StockStatus(item.StockQuantity, item.ReorderThreshold);
+                        <tr>
+                            <td>
+                                <div class="item-cell">
+                                    <strong>@item.Name</strong>
+                                    <small>SKU @item.Sku · Barcode @item.Barcode</small>
+                                </div>
+                            </td>
+                            <td>
+                                <span>@item.CategoryName</span>
+                                @if (!item.CategoryIsActive)
+                                {
+                                    <span class="badge badge-warning">Category inactive</span>
+                                }
+                            </td>
+                            <td class="num">
+                                <div class="item-cell item-cell-end">
+                                    <strong>@Display.Usd(item.UnitPriceUsd)</strong>
+                                    <small>@Display.Khr(item.UnitPriceKhr)</small>
+                                </div>
+                            </td>
+                            <td>
+                                <div class="stock-cell">
+                                    <strong>@Display.Number(item.StockQuantity)</strong>
+                                    <span class="@Display.StockBadgeClass(stockStatus)">@Display.StockLabel(stockStatus)</span>
+                                    <small>Reorder at @Display.Number(item.ReorderThreshold)</small>
+                                </div>
+                            </td>
+                            <td>
+                                <span class="badge @(item.IsTaxable ? "badge-tax" : "badge-neutral")">@(item.IsTaxable ? "Taxable" : "Tax exempt")</span>
+                            </td>
+                            <td>
+                                <span class="badge @(item.IsActive ? "badge-success" : "badge-neutral")">@(item.IsActive ? "Active" : "Inactive")</span>
+                            </td>
+                            <td class="col-actions">
+                                <div class="row-actions">
+                                    <a class="btn btn-sm btn-ghost" asp-action="Details" asp-route-id="@item.Id">View</a>
+                                    @if (isManagement)
+                                    {
+                                        <a class="btn btn-sm btn-secondary" asp-action="Edit" asp-route-id="@item.Id">
+                                            @await Html.PartialAsync("_Icon", "edit")
+                                            <span>Edit</span>
+                                        </a>
+                                        <form asp-action="ToggleActive" asp-route-id="@item.Id" method="post" data-confirm="@(item.IsActive ? "Deactivate this product? It will no longer appear at checkout." : "Reactivate this product so it can be sold again?")">
+                                            <input type="hidden" name="returnUrl" value="@returnUrl" />
+                                            <button type="submit" class="btn btn-sm @(item.IsActive ? "btn-ghost-danger" : "btn-ghost")">
+                                                @(item.IsActive ? "Deactivate" : "Reactivate")
+                                            </button>
+                                        </form>
+                                    }
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <partial name="_Pagination" model="pager" />
+    }
+</section>

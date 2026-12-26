@@ -1,0 +1,227 @@
+@model SettingsViewModel
+@{
+    ViewData["Title"] = "Settings";
+}
+
+<div class="page-head">
+    <div>
+        <p class="eyebrow">Administration</p>
+        <h1>Store settings</h1>
+        <p class="page-subtitle">Control receipts, tax, exchange rate, discount limits and KHQR details. Changes apply to new sales from the moment they are saved.</p>
+    </div>
+    <div class="page-actions">
+        <a class="btn btn-secondary" asp-controller="Users" asp-action="Index">
+            @await Html.PartialAsync("_Icon", "users")
+            <span>Manage team</span>
+        </a>
+    </div>
+</div>
+
+<form asp-controller="Settings" asp-action="Index" method="post" class="settings-layout" novalidate>
+    <div class="settings-main">
+        <div asp-validation-summary="ModelOnly" class="validation-summary" role="alert"></div>
+
+        <section class="card form-card" aria-labelledby="store-details-heading">
+            <div class="card-head">
+                <div>
+                    <p class="eyebrow">Receipts</p>
+                    <h2 id="store-details-heading">Store details</h2>
+                    <p class="card-subtitle">Printed on every receipt and shown to customers.</p>
+                </div>
+            </div>
+            <div class="form-grid">
+                <div class="field">
+                    <label asp-for="StoreName"></label>
+                    <input asp-for="StoreName" class="form-control" autocomplete="organization" maxlength="100" />
+                    <span asp-validation-for="StoreName" class="field-error"></span>
+                </div>
+                <div class="field">
+                    <label asp-for="ReceiptPrefix"></label>
+                    <input asp-for="ReceiptPrefix" class="form-control code-input" autocomplete="off" maxlength="4" />
+                    <span asp-validation-for="ReceiptPrefix" class="field-error"></span>
+                    <p class="field-hint">2–4 letters at the start of receipt numbers, e.g. BM-20261225-000001.</p>
+                </div>
+                <div class="field">
+                    <label asp-for="Phone"></label>
+                    <input asp-for="Phone" class="form-control" autocomplete="tel" maxlength="30" />
+                    <span asp-validation-for="Phone" class="field-error"></span>
+                </div>
+                <div class="field">
+                    <label asp-for="ReceiptFooter"></label>
+                    <input asp-for="ReceiptFooter" class="form-control" maxlength="160" />
+                    <span asp-validation-for="ReceiptFooter" class="field-error"></span>
+                </div>
+                <div class="field field-span-2">
+                    <label asp-for="Address"></label>
+                    <input asp-for="Address" class="form-control" autocomplete="street-address" maxlength="200" />
+                    <span asp-validation-for="Address" class="field-error"></span>
+                </div>
+            </div>
+        </section>
+
+        <section class="card form-card" aria-labelledby="money-heading">
+            <div class="card-head">
+                <div>
+                    <p class="eyebrow">Pricing</p>
+                    <h2 id="money-heading">Tax, exchange rate and discounts</h2>
+                    <p class="card-subtitle">Prices are stored in USD. Riel totals use the exchange rate below, rounded to whole riel.</p>
+                </div>
+            </div>
+            <div class="form-grid">
+                <div class="field">
+                    <label asp-for="ExchangeRateKhrPerUsd"></label>
+                    <div class="money-input">
+                        <span aria-hidden="true">1 USD =</span>
+                        <input asp-for="ExchangeRateKhrPerUsd" class="form-control" type="number" step="1" min="1" max="100000" inputmode="numeric" />
+                        <small>KHR</small>
+                    </div>
+                    <span asp-validation-for="ExchangeRateKhrPerUsd" class="field-error"></span>
+                    <p class="field-hint">Set the counter rate shown on receipts and used for every new sale.</p>
+                </div>
+                <div class="field">
+                    <label asp-for="TaxRatePercent"></label>
+                    <div class="money-input">
+                        <input asp-for="TaxRatePercent" class="form-control" type="number" step="0.01" min="0" max="100" inputmode="decimal" />
+                        <small>%</small>
+                    </div>
+                    <span asp-validation-for="TaxRatePercent" class="field-error"></span>
+                    <p class="field-hint">Applied on top of the price of taxable products only. Use 0 to turn tax off.</p>
+                </div>
+                <div class="field">
+                    <label asp-for="MaxManualDiscountPercent"></label>
+                    <div class="money-input">
+                        <input asp-for="MaxManualDiscountPercent" class="form-control" type="number" step="0.5" min="0" max="100" inputmode="decimal" />
+                        <small>%</small>
+                    </div>
+                    <span asp-validation-for="MaxManualDiscountPercent" class="field-error"></span>
+                    <p class="field-hint">The highest order discount a manager or administrator can apply at checkout.</p>
+                </div>
+            </div>
+        </section>
+
+        <section class="card form-card" aria-labelledby="khqr-heading">
+            <div class="card-head">
+                <div>
+                    <p class="eyebrow">KHQR</p>
+                    <h2 id="khqr-heading">Bakong KHQR payments</h2>
+                    <p class="card-subtitle">The POS builds a dynamic KHQR payload locally and shows it as a PNG. Payment is confirmed manually by the cashier; no Bakong verification API is connected.</p>
+                </div>
+            </div>
+            <div class="form-grid">
+                <div class="field field-span-2">
+                    <label class="check-row check-row-card">
+                        <input asp-for="KhqrEnabled" class="form-check-input" />
+                        <span>
+                            <strong>@Html.DisplayNameFor(m => m.KhqrEnabled)</strong>
+                            <small>When off, the KHQR button is disabled at checkout. Existing sales and receipts are unchanged.</small>
+                        </span>
+                    </label>
+                </div>
+                <div class="field">
+                    <label asp-for="KhqrBakongAccountId"></label>
+                    <input asp-for="KhqrBakongAccountId" class="form-control" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="name@bank" />
+                    <span asp-validation-for="KhqrBakongAccountId" class="field-error"></span>
+                    <p class="field-hint">Bakong account ID that receives the money, e.g. boreymart@acleda.</p>
+                </div>
+                <div class="field">
+                    <label asp-for="KhqrMerchantCategoryCode"></label>
+                    <input asp-for="KhqrMerchantCategoryCode" class="form-control code-input" inputmode="numeric" maxlength="4" autocomplete="off" />
+                    <span asp-validation-for="KhqrMerchantCategoryCode" class="field-error"></span>
+                    <p class="field-hint">4-digit ISO merchant category code. 5999 is general retail.</p>
+                </div>
+                <div class="field">
+                    <label asp-for="KhqrMerchantName"></label>
+                    <input asp-for="KhqrMerchantName" class="form-control" maxlength="25" autocomplete="organization" />
+                    <span asp-validation-for="KhqrMerchantName" class="field-error"></span>
+                    <p class="field-hint">Shown in the banking app. Use plain Latin characters, up to 25.</p>
+                </div>
+                <div class="field">
+                    <label asp-for="KhqrMerchantCity"></label>
+                    <input asp-for="KhqrMerchantCity" class="form-control" maxlength="15" autocomplete="address-level2" />
+                    <span asp-validation-for="KhqrMerchantCity" class="field-error"></span>
+                    <p class="field-hint">Up to 15 plain characters, e.g. Phnom Penh.</p>
+                </div>
+                <div class="field">
+                    <label asp-for="KhqrStoreLabel"></label>
+                    <input asp-for="KhqrStoreLabel" class="form-control" maxlength="25" autocomplete="off" />
+                    <span asp-validation-for="KhqrStoreLabel" class="field-error"></span>
+                </div>
+                <div class="field">
+                    <label asp-for="KhqrTerminalLabel"></label>
+                    <input asp-for="KhqrTerminalLabel" class="form-control" maxlength="25" autocomplete="off" />
+                    <span asp-validation-for="KhqrTerminalLabel" class="field-error"></span>
+                </div>
+                <div class="field field-span-2">
+                    <label asp-for="KhqrMobileNumber"></label>
+                    <input asp-for="KhqrMobileNumber" class="form-control" type="tel" maxlength="25" autocomplete="off" placeholder="Optional" />
+                    <span asp-validation-for="KhqrMobileNumber" class="field-error"></span>
+                    <p class="field-hint">Optional. Digits, spaces and an optional leading + (maximum 25 characters).</p>
+                </div>
+            </div>
+        </section>
+
+        <div class="form-actions">
+            <a class="btn btn-secondary" asp-controller="Home" asp-action="Index">Cancel</a>
+            <button type="submit" class="btn btn-accent btn-lg">
+                @await Html.PartialAsync("_Icon", "check")
+                <span>Save settings</span>
+            </button>
+        </div>
+    </div>
+
+    <aside class="settings-side" aria-label="Integration status">
+        <section class="card info-card">
+            <div class="card-head">
+                <div>
+                    <p class="eyebrow">Card payments</p>
+                    <h2>Terminal integration</h2>
+                </div>
+            </div>
+            <div class="status-line">
+                <span class="status-dot @(Model.CardGatewayConfigured ? "status-dot-on" : "status-dot-off")" aria-hidden="true"></span>
+                <strong>@(Model.CardGatewayConfigured ? "Gateway connected" : "Not connected")</strong>
+            </div>
+            <p class="detail-note">
+                @if (Model.CardGatewayConfigured)
+                {
+                    <span><strong>@Model.CardProviderName</strong> authorizes card payments when a sale is completed. Card sales are recorded in USD.</span>
+                }
+                else
+                {
+                    <span>Card processing is not wired to a payment provider. Cashiers charge a standalone terminal and enter the approval or reference code at checkout so the sale can be recorded.</span>
+                }
+            </p>
+            <p class="detail-note">To connect a real gateway, implement <code>ICardPaymentGateway</code> and register it in <code>Program.cs</code>. No provider credentials are stored in these settings.</p>
+        </section>
+
+        <section class="card info-card">
+            <div class="card-head">
+                <div>
+                    <p class="eyebrow">KHQR mode</p>
+                    <h2>Manual confirmation</h2>
+                </div>
+            </div>
+            <ul class="check-list">
+                <li>@await Html.PartialAsync("_Icon", "check-circle") <span>Dynamic payload with the exact USD or KHR amount</span></li>
+                <li>@await Html.PartialAsync("_Icon", "check-circle") <span>Unique bill number and 5-minute expiry window</span></li>
+                <li>@await Html.PartialAsync("_Icon", "check-circle") <span>QR image rendered on the local server</span></li>
+                <li>@await Html.PartialAsync("_Icon", "info") <span>Cashier checks the customer's banking app before confirming</span></li>
+            </ul>
+            <p class="detail-note">A Bakong Open API / KHQR verification webhook is a later integration. Until then, treat KHQR as cashier-confirmed.</p>
+        </section>
+
+        <section class="card info-card">
+            <div class="card-head">
+                <div>
+                    <p class="eyebrow">Team</p>
+                    <h2>Accounts &amp; roles</h2>
+                </div>
+            </div>
+            <p class="detail-note">Administrators manage settings and accounts. Managers run the catalogue, inventory and reports. Cashiers sell and see their own receipts.</p>
+            <a class="btn btn-secondary btn-block" asp-controller="Users" asp-action="Index">
+                @await Html.PartialAsync("_Icon", "users")
+                <span>Open team accounts</span>
+            </a>
+        </section>
+    </aside>
+</form>

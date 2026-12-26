@@ -1,0 +1,195 @@
+@model DashboardReport
+@{
+    ViewData["Title"] = "Dashboard";
+    var kpis = Model.Kpis;
+    var maxDaily = Model.DailySales.Count > 0 ? Model.DailySales.Max(p => p.TotalUsd) : 0m;
+    var maxMonthly = Model.MonthlySales.Count > 0 ? Model.MonthlySales.Max(p => p.TotalUsd) : 0m;
+    var dailyTotal = Model.DailySales.Sum(p => p.TotalUsd);
+    var hasStockAlerts = Model.LowStockCount > 0 || Model.OutOfStockCount > 0;
+    ViewData["ReportPeriod"] = "this month";
+
+    string BarHeight(decimal value, decimal max)
+    {
+        if (max <= 0m || value <= 0m)
+        {
+            return "0";
+        }
+
+        var percentage = Math.Round(value * 100m / max, 1);
+        return Math.Max(2m, percentage).ToString("0.#", CultureInfo.InvariantCulture);
+    }
+}
+
+<div class="page-head">
+    <div>
+        <p class="eyebrow">Store pulse</p>
+        <h1>Dashboard</h1>
+        <p class="page-subtitle">Daily and monthly sales at a glance. Figures come from completed sales, grouped by business date in the store's time zone.</p>
+        <p class="meta-line">@await Html.PartialAsync("_Icon", "info") <span>@Model.LocalTodayLabel · updated @Model.GeneratedAtLocalLabel</span></p>
+    </div>
+    <div class="page-actions">
+        <a class="btn btn-secondary" asp-controller="Sales" asp-action="Index">
+            @await Html.PartialAsync("_Icon", "receipt")
+            <span>Sales history</span>
+        </a>
+        <a class="btn btn-accent" asp-action="Range">
+            @await Html.PartialAsync("_Icon", "chart")
+            <span>Date-range report</span>
+        </a>
+    </div>
+</div>
+
+<div class="kpi-grid kpi-grid-4">
+    <section class="card kpi-card kpi-card-accent" aria-label="Today's sales">
+        <div class="kpi-top">
+            <span class="kpi-icon kpi-icon-orange">@await Html.PartialAsync("_Icon", "cash")</span>
+            <span class="kpi-label">Today's sales</span>
+        </div>
+        <strong class="kpi-value">@Display.Usd(kpis.TodayTotalUsd)</strong>
+        <span class="kpi-note">@kpis.TodayTransactions @(kpis.TodayTransactions == 1 ? "sale" : "sales") completed today</span>
+        <span class="kpi-subnote">Today's date: @Model.LocalTodayLabel</span>
+    </section>
+
+    <section class="card kpi-card" aria-label="This month's sales">
+        <div class="kpi-top">
+            <span class="kpi-icon kpi-icon-green">@await Html.PartialAsync("_Icon", "trending")</span>
+            <span class="kpi-label">This month</span>
+        </div>
+        <strong class="kpi-value">@Display.Usd(kpis.MonthTotalUsd)</strong>
+        <span class="kpi-note">@kpis.MonthTransactions @(kpis.MonthTransactions == 1 ? "sale" : "sales") · @Model.MonthLabel</span>
+        <span class="kpi-subnote">Gross @Display.Usd(kpis.MonthGrossUsd) · Discounts @Display.Usd(kpis.MonthDiscountsUsd) · Tax @Display.Usd(kpis.MonthTaxUsd)</span>
+    </section>
+
+    <section class="card kpi-card" aria-label="Average sale this month">
+        <div class="kpi-top">
+            <span class="kpi-icon kpi-icon-blue">@await Html.PartialAsync("_Icon", "receipt")</span>
+            <span class="kpi-label">Average sale</span>
+        </div>
+        <strong class="kpi-value">@Display.Usd(kpis.MonthAverageSaleUsd)</strong>
+        <span class="kpi-note">Per transaction this month</span>
+        <span class="kpi-subnote">Tax collected @Display.Usd(kpis.MonthTaxUsd) this month</span>
+    </section>
+
+    <section class="card kpi-card @(hasStockAlerts ? "kpi-card-warning" : string.Empty)" aria-label="Stock alerts">
+        <div class="kpi-top">
+            <span class="kpi-icon kpi-icon-amber">@await Html.PartialAsync("_Icon", "alert-triangle")</span>
+            <span class="kpi-label">Stock alerts</span>
+        </div>
+        <strong class="kpi-value">@Display.Number(Model.LowStockCount) <small>low stock</small></strong>
+        <span class="kpi-note">@Model.OutOfStockCount @(Model.OutOfStockCount == 1 ? "item is" : "items are") out of stock right now</span>
+        <a class="kpi-link" asp-controller="Inventory" asp-action="Index" asp-route-lowStock="true">
+            <span>Review inventory</span>
+            @await Html.PartialAsync("_Icon", "arrow-right")
+        </a>
+    </section>
+</div>
+
+<div class="report-grid-2">
+    <section class="card report-card" aria-labelledby="daily-heading">
+        <div class="card-head">
+            <div>
+                <p class="eyebrow">Last 14 days</p>
+                <h2 id="daily-heading">Daily sales</h2>
+                <p class="card-subtitle">@Display.Usd(dailyTotal) collected over the 14-day window ending today.</p>
+            </div>
+            <span class="chart-legend"><span class="legend-dot"></span> Total USD</span>
+        </div>
+
+        <div class="bar-chart-scroll">
+            <div class="bar-chart bar-chart-daily" role="img" aria-label="Bar chart of daily sales in USD for the last 14 days. Total @Display.Usd(dailyTotal).">
+                @foreach (var point in Model.DailySales)
+                {
+                    var height = BarHeight(point.TotalUsd, maxDaily);
+                    <div class="bar-col @(point.TotalUsd <= 0m ? "is-zero" : string.Empty)" title="@($"{point.DayLabel}: {Display.Usd(point.TotalUsd)} from {point.Transactions} {(point.Transactions == 1 ? "sale" : "sales")}")">
+                        <div class="bar-track">
+                            <div class="bar-fill" style="height: @(height)%"></div>
+                        </div>
+                        <span class="bar-label">@point.DayLabel</span>
+                    </div>
+                }
+            </div>
+        </div>
+        @if (maxDaily <= 0m)
+        {
+            <p class="chart-empty-note">No completed sales in the last 14 days yet.</p>
+        }
+
+        <details class="chart-data">
+            <summary>Show daily sales data</summary>
+            <div class="table-wrap">
+                <table class="data-table data-table-compact">
+                    <thead>
+                        <tr><th scope="col">Day</th><th scope="col" class="num">Sales</th><th scope="col" class="num">Total USD</th><th scope="col" class="num">Gross item sales</th></tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var point in Model.DailySales)
+                        {
+                            <tr>
+                                <td>@point.Date.ToString("ddd, dd MMM yyyy", CultureInfo.InvariantCulture)</td>
+                                <td class="num">@point.Transactions</td>
+                                <td class="num">@Display.Usd(point.TotalUsd)</td>
+                                <td class="num">@Display.Usd(point.GrossUsd)</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </details>
+    </section>
+
+    <section class="card report-card" aria-labelledby="monthly-heading">
+        <div class="card-head">
+            <div>
+                <p class="eyebrow">Rolling 12 months</p>
+                <h2 id="monthly-heading">Monthly sales</h2>
+                <p class="card-subtitle">Sales collected each month. @Model.MonthLabel is still in progress.</p>
+            </div>
+            <span class="chart-legend"><span class="legend-dot legend-dot-green"></span> Total USD</span>
+        </div>
+
+        <div class="bar-chart-scroll">
+            <div class="bar-chart bar-chart-monthly" role="img" aria-label="Bar chart of monthly sales in USD for the last 12 months.">
+                @foreach (var point in Model.MonthlySales)
+                {
+                    var height = BarHeight(point.TotalUsd, maxMonthly);
+                    <div class="bar-col @(point.TotalUsd <= 0m ? "is-zero" : string.Empty)" title="@($"{point.MonthLabel}: {Display.Usd(point.TotalUsd)} from {point.Transactions} {(point.Transactions == 1 ? "sale" : "sales")}")">
+                        <div class="bar-track">
+                            <div class="bar-fill bar-fill-green" style="height: @(height)%"></div>
+                        </div>
+                        <span class="bar-label">@point.MonthLabel</span>
+                    </div>
+                }
+            </div>
+        </div>
+        @if (maxMonthly <= 0m)
+        {
+            <p class="chart-empty-note">No completed sales in the last 12 months yet.</p>
+        }
+
+        <details class="chart-data">
+            <summary>Show monthly sales data</summary>
+            <div class="table-wrap">
+                <table class="data-table data-table-compact">
+                    <thead>
+                        <tr><th scope="col">Month</th><th scope="col" class="num">Sales</th><th scope="col" class="num">Total USD</th></tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var point in Model.MonthlySales)
+                        {
+                            <tr>
+                                <td>@point.MonthLabel</td>
+                                <td class="num">@point.Transactions</td>
+                                <td class="num">@Display.Usd(point.TotalUsd)</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </details>
+    </section>
+</div>
+
+<div class="report-grid-2">
+    <partial name="_TopItems" model="Model.TopItems" />
+    <partial name="_PaymentMix" model="Model.PaymentMix" />
+</div>

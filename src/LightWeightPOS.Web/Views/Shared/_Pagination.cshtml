@@ -1,0 +1,80 @@
+@model PagerViewModel
+@{
+    var pages = new List<int?>();
+    if (Model.TotalPages > 1)
+    {
+        var start = Math.Max(1, Model.Page - 2);
+        var end = Math.Min(Model.TotalPages, Model.Page + 2);
+        if (start > 1)
+        {
+            pages.Add(1);
+            if (start > 2)
+            {
+                pages.Add(null);
+            }
+        }
+
+        for (var pageNumber = start; pageNumber <= end; pageNumber++)
+        {
+            pages.Add(pageNumber);
+        }
+
+        if (end < Model.TotalPages)
+        {
+            if (end < Model.TotalPages - 1)
+            {
+                pages.Add(null);
+            }
+
+            pages.Add(Model.TotalPages);
+        }
+    }
+}
+@if (Model.TotalPages > 1)
+{
+    <nav class="pager" aria-label="Pagination">
+        @if (Model.Page > 1)
+        {
+            <a class="page-btn page-arrow" asp-action="@Model.Action" asp-controller="@Model.Controller" asp-all-route-data="@Model.RouteValuesFor(Model.Page - 1)" rel="prev" aria-label="Previous page">
+                @await Html.PartialAsync("_Icon", "arrow-left")
+            </a>
+        }
+        else
+        {
+            <span class="page-btn page-arrow is-disabled" aria-disabled="true">
+                @await Html.PartialAsync("_Icon", "arrow-left")
+            </span>
+        }
+
+        @foreach (var pageNumber in pages)
+        {
+            if (pageNumber is null)
+            {
+                <span class="page-ellipsis" aria-hidden="true">…</span>
+            }
+            else if (pageNumber.Value == Model.Page)
+            {
+                <span class="page-btn is-current" aria-current="page">@pageNumber.Value</span>
+            }
+            else
+            {
+                <a class="page-btn" asp-action="@Model.Action" asp-controller="@Model.Controller" asp-all-route-data="@Model.RouteValuesFor(pageNumber.Value)" aria-label="Page @pageNumber.Value">@pageNumber.Value</a>
+            }
+        }
+
+        @if (Model.Page < Model.TotalPages)
+        {
+            <a class="page-btn page-arrow" asp-action="@Model.Action" asp-controller="@Model.Controller" asp-all-route-data="@Model.RouteValuesFor(Model.Page + 1)" rel="next" aria-label="Next page">
+                @await Html.PartialAsync("_Icon", "arrow-right")
+            </a>
+        }
+        else
+        {
+            <span class="page-btn page-arrow is-disabled" aria-disabled="true">
+                @await Html.PartialAsync("_Icon", "arrow-right")
+            </span>
+        }
+
+        <span class="pager-summary">Page @Model.Page of @Model.TotalPages</span>
+    </nav>
+}

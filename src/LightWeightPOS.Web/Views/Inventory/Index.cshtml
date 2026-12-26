@@ -1,0 +1,212 @@
+@model InventoryIndexViewModel
+@{
+    ViewData["Title"] = "Inventory";
+    var overview = Model.Overview;
+    var filter = Model.Filter;
+    var pager = new PagerViewModel
+    {
+        Page = overview.Items.Page,
+        TotalPages = overview.Items.TotalPages,
+        TotalItems = overview.Items.TotalCount,
+        Action = "Index",
+        Controller = "Inventory",
+        RouteValues = new()
+        {
+            ["search"] = filter.Search,
+            ["lowStock"] = filter.LowStockOnly ? "true" : null
+        }
+    };
+}
+
+<div class="page-head">
+    <div>
+        <p class="eyebrow">Stock control</p>
+        <h1>Inventory</h1>
+        <p class="page-subtitle">See on-hand quantities, catch reorder alerts early, and record every stock movement with a reason.</p>
+    </div>
+    <div class="page-actions">
+        @if (overview.LowStockCount > 0)
+        {
+            <a class="btn btn-accent" asp-action="Index" asp-route-lowStock="true">
+                @await Html.PartialAsync("_Icon", "alert-triangle")
+                <span>Review @overview.LowStockCount low-stock @(overview.LowStockCount == 1 ? "item" : "items")</span>
+            </a>
+        }
+    </div>
+</div>
+
+<div class="kpi-grid kpi-grid-4">
+    <section class="card kpi-card" aria-label="Active products">
+        <span class="kpi-icon kpi-icon-green">@await Html.PartialAsync("_Icon", "box")</span>
+        <span class="kpi-label">Active products</span>
+        <strong class="kpi-value">@Display.Number(overview.ActiveProductCount)</strong>
+        <span class="kpi-note">Live catalogue items</span>
+    </section>
+    <section class="card kpi-card @(overview.LowStockCount > 0 ? "kpi-card-warning" : string.Empty)" aria-label="Low stock products">
+        <span class="kpi-icon kpi-icon-amber">@await Html.PartialAsync("_Icon", "alert-triangle")</span>
+        <span class="kpi-label">Low stock</span>
+        <strong class="kpi-value">@Display.Number(overview.LowStockCount)</strong>
+        <span class="kpi-note">Active items at or below reorder level</span>
+    </section>
+    <section class="card kpi-card @(overview.OutOfStockCount > 0 ? "kpi-card-danger" : string.Empty)" aria-label="Out of stock products">
+        <span class="kpi-icon kpi-icon-red">@await Html.PartialAsync("_Icon", "alert-circle")</span>
+        <span class="kpi-label">Out of stock</span>
+        <strong class="kpi-value">@Display.Number(overview.OutOfStockCount)</strong>
+        <span class="kpi-note">Active items with zero on hand</span>
+    </section>
+    <section class="card kpi-card" aria-label="Inventory value at cost">
+        <span class="kpi-icon kpi-icon-blue">@await Html.PartialAsync("_Icon", "coins")</span>
+        <span class="kpi-label">Stock value at cost</span>
+        <strong class="kpi-value kpi-value-sm">@Display.Usd(overview.InventoryValueAtCostUsd)</strong>
+        <span class="kpi-note">Active stock × unit cost</span>
+    </section>
+</div>
+
+<section class="card filter-card" aria-label="Filter inventory">
+    <form asp-controller="Inventory" asp-action="Index" method="get" class="filter-bar filter-bar-inventory">
+        <div class="field field-search">
+            <label for="inventory-search">Search stock</label>
+            <input id="inventory-search" type="search" name="search" value="@filter.Search" class="form-control" placeholder="Product name, SKU or barcode" />
+        </div>
+        <label class="check-row filter-check">
+            <input type="checkbox" name="lowStock" value="true" class="form-check-input" checked="@filter.LowStockOnly" />
+            <span><strong>Low stock only</strong><small>Active products at or below reorder level</small></span>
+        </label>
+        <div class="filter-actions">
+            <button type="submit" class="btn btn-primary">
+                @await Html.PartialAsync("_Icon", "search")
+                <span>Filter</span>
+            </button>
+            <a class="btn btn-ghost" asp-action="Index">Reset</a>
+        </div>
+    </form>
+</section>
+
+<section class="card table-card" aria-labelledby="stock-list-heading">
+    <div class="card-head">
+        <div>
+            <h2 id="stock-list-heading">Stock by product</h2>
+            <p class="card-subtitle">@overview.Items.TotalCount @(overview.Items.TotalCount == 1 ? "product" : "products")@(filter.LowStockOnly ? " · showing low stock only" : string.Empty). Inactive products are listed for reference.</p>
+        </div>
+    </div>
+
+    @if (overview.Items.Items.Count == 0)
+    {
+        <div class="empty-state">
+            <span class="empty-icon">@await Html.PartialAsync("_Icon", "layers")</span>
+            <h3>@(filter.LowStockOnly ? "Nothing needs reordering" : "No products match")</h3>
+            <p>@(filter.LowStockOnly ? "No active products are at or below their reorder level right now." : "Try a broader search or clear the low-stock filter.")</p>
+            <a class="btn btn-secondary" asp-action="Index">Reset filters</a>
+        </div>
+    }
+    else
+    {
+        <div class="table-wrap">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th scope="col">Product</th>
+                        <th scope="col">Category</th>
+                        <th scope="col" class="num">On hand</th>
+                        <th scope="col" class="num">Reorder at</th>
+                        <th scope="col" class="num">Unit cost</th>
+                        <th scope="col">Stock health</th>
+                        <th scope="col" class="col-actions"><span class="sr-only">Actions</span></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var row in overview.Items.Items)
+                    {
+                        <tr>
+                            <td>
+                                <div class="item-cell">
+                                    <strong>@row.Name</strong>
+                                    <small>SKU @row.Sku · @row.Barcode</small>
+                                    @if (!row.IsActive)
+                                    {
+                                        <span class="badge badge-neutral">Inactive</span>
+                                    }
+                                </div>
+                            </td>
+                            <td>@row.CategoryName</td>
+                            <td class="num"><strong class="stock-number">@Display.Number(row.StockQuantity)</strong></td>
+                            <td class="num">@Display.Number(row.ReorderThreshold)</td>
+                            <td class="num">@Display.Usd(row.CostPriceUsd)</td>
+                            <td><span class="@Display.StockBadgeClass(row.StockStatus)">@Display.StockLabel(row.StockStatus)</span></td>
+                            <td class="col-actions">
+                                <a class="btn btn-sm btn-secondary" asp-action="Adjust" asp-route-id="@row.ProductId">
+                                    @await Html.PartialAsync("_Icon", "edit")
+                                    <span>Adjust</span>
+                                </a>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <partial name="_Pagination" model="pager" />
+    }
+</section>
+
+<section class="card table-card" aria-labelledby="recent-adjustments-heading">
+    <div class="card-head">
+        <div>
+            <h2 id="recent-adjustments-heading">Recent stock movements</h2>
+            <p class="card-subtitle">The latest 12 adjustments across sales, opening stock and manual corrections.</p>
+        </div>
+    </div>
+
+    @if (overview.RecentAdjustments.Count == 0)
+    {
+        <div class="empty-state empty-state-compact">
+            <span class="empty-icon">@await Html.PartialAsync("_Icon", "receipt")</span>
+            <h3>No stock movements yet</h3>
+            <p>Sales and manual adjustments will be logged here.</p>
+        </div>
+    }
+    else
+    {
+        <div class="table-wrap">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th scope="col">When</th>
+                        <th scope="col">Product</th>
+                        <th scope="col" class="num">Change</th>
+                        <th scope="col">Stock</th>
+                        <th scope="col">Reason</th>
+                        <th scope="col">Recorded by</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var adjustment in overview.RecentAdjustments)
+                    {
+                        <tr>
+                            <td class="nowrap">@adjustment.CreatedAtLocal</td>
+                            <td>
+                                <div class="item-cell">
+                                    <strong>@adjustment.ProductName</strong>
+                                    <small>@adjustment.ProductSku</small>
+                                </div>
+                            </td>
+                            <td class="num">
+                                <span class="delta @(adjustment.QuantityChange >= 0 ? "delta-up" : "delta-down")">@Display.QuantityChange(adjustment.QuantityChange)</span>
+                            </td>
+                            <td class="nowrap">@Display.Number(adjustment.StockBefore) <span class="arrow-sep">→</span> <strong>@Display.Number(adjustment.StockAfter)</strong></td>
+                            <td>
+                                <div class="item-cell">
+                                    <strong class="reason-text">@adjustment.Reason</strong>
+                                    @if (!string.IsNullOrWhiteSpace(adjustment.Note))
+                                    {
+                                        <small>@adjustment.Note</small>
+                                    }
+                                </div>
+                            </td>
+                            <td>@adjustment.AdjustedBy</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</section>

@@ -1,0 +1,58 @@
+@model IReadOnlyList<TopItemRow>
+@{
+    var period = ViewData["ReportPeriod"] as string ?? "the selected period";
+    var maxQuantity = Model.Count > 0 ? Math.Max(1, Model.Max(i => i.QuantitySold)) : 1;
+}
+<section class="card report-card" aria-labelledby="top-items-heading">
+    <div class="card-head">
+        <div>
+            <p class="eyebrow">Best sellers</p>
+            <h2 id="top-items-heading">Top 10 items</h2>
+            <p class="card-subtitle">By quantity sold for @period.</p>
+        </div>
+    </div>
+
+    @if (Model.Count == 0)
+    {
+        <div class="empty-state empty-state-compact">
+            <span class="empty-icon">@await Html.PartialAsync("_Icon", "box")</span>
+            <h3>No items sold yet</h3>
+            <p>Completed sales for @period will rank products here.</p>
+        </div>
+    }
+    else
+    {
+        <div class="table-wrap">
+            <table class="data-table top-items-table">
+                <thead>
+                    <tr>
+                        <th scope="col" class="col-rank">#</th>
+                        <th scope="col">Item</th>
+                        <th scope="col" class="num">Qty sold</th>
+                        <th scope="col" class="num">Item sales (USD)</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @{ var rank = 0; }
+                    @foreach (var item in Model)
+                    {
+                        rank++;
+                        var width = Math.Max(4d, Math.Round(item.QuantitySold * 100d / maxQuantity, 1));
+                        <tr>
+                            <td class="col-rank"><span class="rank-pill">@rank</span></td>
+                            <td>
+                                <div class="item-cell">
+                                    <strong>@item.Name</strong>
+                                    <small>@item.Sku</small>
+                                    <span class="mini-bar" aria-hidden="true"><span style="width: @width.ToString("0.#", CultureInfo.InvariantCulture)%"></span></span>
+                                </div>
+                            </td>
+                            <td class="num"><strong>@Display.Number(item.QuantitySold)</strong></td>
+                            <td class="num">@Display.Usd(item.GrossSalesUsd)</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</section>

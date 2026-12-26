@@ -1,0 +1,41 @@
+@model CategoryFormViewModel
+@{
+    ViewData["Title"] = $"Edit {Model.Name}";
+}
+
+<div class="page-head">
+    <div>
+        <a class="back-link" asp-action="Index">
+            @await Html.PartialAsync("_Icon", "arrow-left")
+            <span>All categories</span>
+        </a>
+        <h1>Edit category</h1>
+        <p class="page-subtitle">Rename “@Model.Name”. Availability is changed from the category list.</p>
+    </div>
+</div>
+
+<div class="narrow-form">
+    <form asp-action="Edit" asp-route-id="@Model.Id" method="post" class="form-stack card form-card">
+        <div asp-validation-summary="ModelOnly" class="validation-summary" role="alert"></div>
+
+        <div class="field">
+            <label asp-for="Name"></label>
+            <input asp-for="Name" class="form-control" autocomplete="off" maxlength="80" autofocus />
+            <span asp-validation-for="Name" class="field-error"></span>
+            <p class="field-hint">2–80 characters. Names must be unique.</p>
+        </div>
+
+        <div class="form-status-line">
+            <span class="badge @(Model.IsActive ? "badge-success" : "badge-neutral")">@(Model.IsActive ? "Active" : "Inactive")</span>
+            <span class="field-hint">@Model.ProductCount @(Model.ProductCount == 1 ? "product belongs" : "products belong") to this category.</span>
+        </div>
+
+        <div class="form-actions">
+            <a class="btn btn-secondary" asp-action="Index">Cancel</a>
+            <button type="submit" class="btn btn-accent">
+                @await Html.PartialAsync("_Icon", "check")
+                <span>Save category</span>
+            </button>
+        </div>
+    </form>
+</div>

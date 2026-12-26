@@ -1,0 +1,121 @@
+@model List<UserListItemViewModel>
+@{
+    ViewData["Title"] = "Team";
+    var activeCount = Model.Count(u => u.IsActive);
+    string RoleBadgeClass(string role) => role switch
+    {
+        Roles.Administrator => "badge badge-role-admin",
+        Roles.Manager => "badge badge-role-manager",
+        Roles.Cashier => "badge badge-role-cashier",
+        _ => "badge badge-neutral"
+    };
+}
+
+<div class="page-head">
+    <div>
+        <a class="back-link" asp-controller="Settings" asp-action="Index">
+            @await Html.PartialAsync("_Icon", "arrow-left")
+            <span>Settings</span>
+        </a>
+        <h1>Team accounts</h1>
+        <p class="page-subtitle">Create accounts for the people who run the counter and back office. Roles decide which pages and actions each person can use.</p>
+    </div>
+    <div class="page-actions">
+        <a class="btn btn-accent" asp-action="Create">
+            @await Html.PartialAsync("_Icon", "plus")
+            <span>Add team member</span>
+        </a>
+    </div>
+</div>
+
+<div class="role-grid">
+    <section class="card role-card">
+        <span class="role-card-icon">@await Html.PartialAsync("_Icon", "shield")</span>
+        <div>
+            <h2>Administrator</h2>
+            <p>Everything, including store settings and team accounts.</p>
+        </div>
+    </section>
+    <section class="card role-card">
+        <span class="role-card-icon">@await Html.PartialAsync("_Icon", "chart")</span>
+        <div>
+            <h2>Manager</h2>
+            <p>Checkout, products, inventory, sales, reports and discounts up to the store limit.</p>
+        </div>
+    </section>
+    <section class="card role-card">
+        <span class="role-card-icon">@await Html.PartialAsync("_Icon", "cart")</span>
+        <div>
+            <h2>Cashier</h2>
+            <p>Checkout at full price, read-only product lookup, and their own sales receipts.</p>
+        </div>
+    </section>
+</div>
+
+<section class="card table-card" aria-labelledby="team-list-heading">
+    <div class="card-head">
+        <div>
+            <h2 id="team-list-heading">Accounts</h2>
+            <p class="card-subtitle">@Model.Count @(Model.Count == 1 ? "account" : "accounts") · @activeCount active</p>
+        </div>
+    </div>
+
+    @if (Model.Count == 0)
+    {
+        <div class="empty-state">
+            <span class="empty-icon">@await Html.PartialAsync("_Icon", "users")</span>
+            <h3>No accounts yet</h3>
+            <p>Add the first team member to get started.</p>
+            <a class="btn btn-accent" asp-action="Create">Add team member</a>
+        </div>
+    }
+    else
+    {
+        <div class="table-wrap">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th scope="col">Name</th>
+                        <th scope="col">Email</th>
+                        <th scope="col">Role</th>
+                        <th scope="col">Status</th>
+                        <th scope="col">Added</th>
+                        <th scope="col" class="col-actions"><span class="sr-only">Actions</span></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var user in Model)
+                    {
+                        <tr>
+                            <td>
+                                <div class="person-cell">
+                                    <span class="avatar avatar-sm" aria-hidden="true">@Display.Initials(user.FullName)</span>
+                                    <div class="item-cell">
+                                        <strong>@user.FullName</strong>
+                                        @if (user.IsSelf)
+                                        {
+                                            <span class="badge badge-info">You</span>
+                                        }
+                                        <small>@(user.IsSelf ? "Signed in on this device" : "Team member")</small>
+                                    </div>
+                                </div>
+                            </td>
+                            <td>@user.Email</td>
+                            <td><span class="@RoleBadgeClass(user.Role)">@user.Role</span></td>
+                            <td><span class="badge @(user.IsActive ? "badge-success" : "badge-neutral")">@(user.IsActive ? "Active" : "Inactive")</span></td>
+                            <td class="nowrap">@user.CreatedAtLocal</td>
+                            <td class="col-actions">
+                                <a class="btn btn-sm btn-secondary" asp-action="Edit" asp-route-id="@user.Id">
+                                    @await Html.PartialAsync("_Icon", "edit")
+                                    <span>Edit</span>
+                                </a>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</section>
+
+<p class="page-note">@await Html.PartialAsync("_Icon", "info") <span>Deactivating an account blocks new sign-ins and revokes open sessions within about two minutes. At least one active administrator must always remain.</span></p>

@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <RootNamespace>LightWeightPOS</RootNamespace>
+    <AssemblyName>LightWeightPOS.Web</AssemblyName>
+    <UserSecretsId>lightweight-pos-borey-mart-2026</UserSecretsId>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Identity + EF Core persistence (SQL Server). -->
+    <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="11.0.1" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="11.0.1" />
+
+    <!-- Design-time only: powers `dotnet ef migrations` and `dotnet ef database update`. -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="11.0.1">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+
+    <!-- Generates QR images locally (no remote image/QR services). -->
+    <PackageReference Include="QRCoder" Version="1.10.0" />
+  </ItemGroup>
+
+</Project>

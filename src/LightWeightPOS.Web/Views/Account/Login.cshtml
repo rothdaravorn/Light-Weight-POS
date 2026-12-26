@@ -1,0 +1,52 @@
+@model LoginViewModel
+@{
+    Layout = "_AuthLayout";
+    ViewData["Title"] = "Sign in";
+}
+
+<div class="auth-card">
+    <p class="eyebrow">Welcome back</p>
+    <h1>Sign in to your counter</h1>
+    <p class="auth-subtitle">Use the Borey Mart account provided by your store administrator.</p>
+
+    <form asp-controller="Account" asp-action="Login" method="post" class="form-stack" autocomplete="on">
+        <div asp-validation-summary="ModelOnly" class="validation-summary" role="alert"></div>
+        <input type="hidden" asp-for="ReturnUrl" />
+
+        <div class="field">
+            <label asp-for="Email"></label>
+            <div class="input-with-icon">
+                @await Html.PartialAsync("_Icon", "user")
+                <input asp-for="Email" class="form-control" placeholder="name@boreymart.local" autocomplete="username" inputmode="email" autofocus />
+            </div>
+            <span asp-validation-for="Email" class="field-error"></span>
+        </div>
+
+        <div class="field">
+            <label asp-for="Password"></label>
+            <div class="input-with-icon">
+                @await Html.PartialAsync("_Icon", "lock")
+                <input asp-for="Password" class="form-control" placeholder="Your password" autocomplete="current-password" />
+            </div>
+            <span asp-validation-for="Password" class="field-error"></span>
+        </div>
+
+        <label class="check-row">
+            <input asp-for="RememberMe" class="form-check-input" />
+            <span>
+                <strong>@Html.DisplayNameFor(m => m.RememberMe)</strong>
+                <small>Use only on a trusted store device.</small>
+            </span>
+        </label>
+
+        <button type="submit" class="btn btn-accent btn-lg btn-block">
+            @await Html.PartialAsync("_Icon", "arrow-right")
+            <span>Sign in</span>
+        </button>
+    </form>
+
+    <div class="auth-footnote">
+        @await Html.PartialAsync("_Icon", "shield")
+        <p>No public sign-up. Accounts are issued by an administrator, and repeated failed attempts temporarily lock the account.</p>
+    </div>
+</div>

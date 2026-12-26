@@ -1,0 +1,356 @@
+@model CheckoutPageViewModel
+@{
+    ViewData["Title"] = "Checkout";
+    ViewData["BodyClass"] = "pos-body";
+    var maxDiscount = Model.MaxManualDiscountPercent.ToString("0.##", CultureInfo.InvariantCulture);
+    var exchangeRate = Model.ExchangeRateKhrPerUsd.ToString("0.##", CultureInfo.InvariantCulture);
+    var taxRate = Model.TaxRatePercent.ToString("0.##", CultureInfo.InvariantCulture);
+}
+
+@section Styles {
+    <link rel="stylesheet" href="~/css/checkout.css" asp-append-version="true" />
+}
+
+<div class="page-head pos-page-head">
+    <div>
+        <p class="eyebrow">Point of sale</p>
+        <h1>Ring up a sale</h1>
+        <p class="page-subtitle">Scan a barcode or tap a product to add it to the cart. Prices, tax and change are confirmed by the server before a sale is saved.</p>
+    </div>
+    <div class="pos-meta" aria-label="Checkout settings">
+        <span class="meta-pill">@await Html.PartialAsync("_Icon", "coins") 1 USD = @Display.Number(Model.ExchangeRateKhrPerUsd) KHR</span>
+        <span class="meta-pill">@await Html.PartialAsync("_Icon", "tag") Tax @Model.TaxRatePercent.ToString("0.##", CultureInfo.InvariantCulture)%</span>
+        @if (Model.CanApplyDiscount)
+        {
+            <span class="meta-pill">@await Html.PartialAsync("_Icon", "wallet") Discount up to @maxDiscount%</span>
+        }
+        else
+        {
+            <span class="meta-pill">@await Html.PartialAsync("_Icon", "user") Cashier mode</span>
+        }
+    </div>
+</div>
+
+<noscript>
+    <div class="alert alert-warning" role="alert">
+        @await Html.PartialAsync("_Icon", "alert-triangle")
+        <span class="alert-text">Checkout needs JavaScript. Enable it in your browser and reload this page.</span>
+    </div>
+</noscript>
+
+<div id="pos-app"
+     class="pos"
+     data-can-discount="@(Model.CanApplyDiscount ? "true" : "false")"
+     data-max-discount="@maxDiscount"
+     data-exchange-rate="@exchangeRate"
+     data-tax-rate="@taxRate"
+     data-khqr-enabled="@(Model.KhqrEnabled ? "true" : "false")"
+     data-card-configured="@(Model.CardGatewayConfigured ? "true" : "false")"
+     data-store-name="@Model.StoreName">
+
+    <section class="pos-catalog card" aria-label="Product catalogue">
+        <div class="catalog-toolbar">
+            <form id="catalog-search-form" class="search-box" role="search">
+                <span class="search-icon" aria-hidden="true">@await Html.PartialAsync("_Icon", "search")</span>
+                <label class="sr-only" for="product-search">Search products by name, SKU or barcode</label>
+                <input id="product-search"
+                       type="search"
+                       name="search"
+                       placeholder="Search or scan a barcode…"
+                       autocomplete="off"
+                       autocapitalize="characters"
+                       spellcheck="false"
+                       enterkeyhint="search" />
+                <button type="button" id="clear-search" class="search-clear" hidden aria-label="Clear search">
+                    @await Html.PartialAsync("_Icon", "close")
+                </button>
+                <button type="submit" class="search-submit">Search</button>
+            </form>
+            <button type="button" id="refresh-catalog" class="btn btn-secondary btn-icon catalog-refresh" title="Refresh products and stock" aria-label="Refresh products and stock">
+                @await Html.PartialAsync("_Icon", "refresh")
+            </button>
+        </div>
+
+        <p class="scan-hint">
+            @await Html.PartialAsync("_Icon", "info")
+            <span>Barcode scanner? Keep the cursor in the search box and scan — an exact barcode or SKU match is added straight to the cart.</span>
+        </p>
+
+        <div class="category-chips" role="group" aria-label="Filter by category">
+            <button type="button" class="chip is-active" data-category="" aria-pressed="true">All items</button>
+            @foreach (var category in Model.Categories)
+            {
+                <button type="button" class="chip" data-category="@category.Id" aria-pressed="false">@category.Name</button>
+            }
+        </div>
+
+        <div id="catalog-status" class="catalog-status" role="status" aria-live="polite">Loading products…</div>
+        <div id="product-grid" class="product-grid" aria-busy="true"></div>
+
+        <div id="catalog-empty" class="empty-state catalog-empty" hidden>
+            <span class="empty-icon">@await Html.PartialAsync("_Icon", "search")</span>
+            <h2 id="catalog-empty-title">No products found</h2>
+            <p id="catalog-empty-text">Try a different search or category.</p>
+        </div>
+    </section>
+
+    <aside class="pos-cart-column" aria-label="Current sale">
+        <section class="cart card" aria-labelledby="cart-heading">
+            <div class="cart-head">
+                <div>
+                    <p class="eyebrow">This order</p>
+                    <h2 id="cart-heading">Current sale</h2>
+                </div>
+                <div class="cart-head-meta">
+                    <span id="cart-count" class="cart-count" aria-live="polite">0 items</span>
+                    <button type="button" id="clear-cart" class="text-btn" disabled>Clear</button>
+                </div>
+            </div>
+
+            <div id="cart-empty" class="cart-empty">
+                <span class="empty-icon">@await Html.PartialAsync("_Icon", "cart")</span>
+                <h3>Your cart is empty</h3>
+                <p>Tap a product card or scan a barcode to start a sale.</p>
+            </div>
+
+            <ul id="cart-lines" class="cart-lines" aria-label="Items in this sale"></ul>
+
+            <div id="cart-message" class="alert alert-danger cart-message" role="alert" hidden>
+                @await Html.PartialAsync("_Icon", "alert-circle")
+                <span class="alert-text" id="cart-message-text"></span>
+            </div>
+
+            <div id="cart-summary" class="cart-summary" hidden>
+                <div class="summary-row">
+                    <span>Subtotal</span>
+                    <strong id="summary-subtotal">—</strong>
+                </div>
+
+                <div class="summary-discount-row">
+                    <div class="summary-discount-head">
+                        <label for="discount-input" class="summary-label">Order discount</label>
+                        @if (Model.CanApplyDiscount)
+                        {
+                            <div class="discount-control">
+                                <input id="discount-input"
+                                       type="number"
+                                       min="0"
+                                       max="@maxDiscount"
+                                       step="0.5"
+                                       value="0"
+                                       inputmode="decimal"
+                                       aria-describedby="discount-hint" />
+                                <span aria-hidden="true">%</span>
+                            </div>
+                        }
+                        else
+                        {
+                            <span class="discount-locked">Managers only</span>
+                        }
+                    </div>
+                    @if (Model.CanApplyDiscount)
+                    {
+                        <p id="discount-hint" class="summary-hint">Up to @maxDiscount% · <span id="summary-discount">$0.00 off</span></p>
+                    }
+                    else
+                    {
+                        <p class="summary-hint">A manager or administrator can apply an order discount.</p>
+                    }
+                </div>
+
+                <div class="summary-row">
+                    <span>Tax <small id="summary-tax-rate">@Model.TaxRatePercent.ToString("0.##", CultureInfo.InvariantCulture)% on taxable items</small></span>
+                    <span id="summary-tax">—</span>
+                </div>
+
+                <div class="summary-total">
+                    <div>
+                        <span class="summary-total-label">Total due</span>
+                        <small>Tax added to taxable items</small>
+                    </div>
+                    <div class="total-amounts">
+                        <strong id="summary-total-usd">—</strong>
+                        <span id="summary-total-khr">—</span>
+                    </div>
+                </div>
+            </div>
+
+            <div id="payment-panel" class="payment-panel" hidden>
+                <div class="payment-head">
+                    <h3>Payment</h3>
+                    <span class="payment-secure">@await Html.PartialAsync("_Icon", "shield") Server-verified</span>
+                </div>
+
+                <div class="payment-methods" role="radiogroup" aria-label="Payment method">
+                    <button type="button" class="pay-method is-active" data-method="Cash" role="radio" aria-checked="true">
+                        @await Html.PartialAsync("_Icon", "cash")
+                        <span>Cash</span>
+                    </button>
+                    <button type="button" class="pay-method" data-method="Khqr" role="radio" aria-checked="false" disabled="@(!Model.KhqrEnabled)">
+                        @await Html.PartialAsync("_Icon", "qr")
+                        <span>KHQR</span>
+                    </button>
+                    <button type="button" class="pay-method" data-method="Card" role="radio" aria-checked="false">
+                        @await Html.PartialAsync("_Icon", "credit-card")
+                        <span>Card</span>
+                    </button>
+                </div>
+
+                <div id="payment-cash" class="payment-detail">
+                    <div class="field-label-row">
+                        <span class="field-label">Cash received in</span>
+                        <div class="segmented" role="group" aria-label="Cash currency">
+                            <button type="button" class="segment is-active" data-cash-currency="Usd" aria-pressed="true">USD</button>
+                            <button type="button" class="segment" data-cash-currency="Khr" aria-pressed="false">KHR</button>
+                        </div>
+                    </div>
+                    <div class="tender-field">
+                        <span class="tender-prefix" id="cash-tender-prefix" aria-hidden="true">$</span>
+                        <label class="sr-only" for="cash-tendered" id="cash-tendered-label">Cash received in USD</label>
+                        <input id="cash-tendered" type="number" min="0" step="0.01" inputmode="decimal" autocomplete="off" placeholder="0.00" />
+                        <span class="tender-suffix" id="cash-tender-suffix">USD</span>
+                    </div>
+                    <div id="cash-quick-buttons" class="quick-tender" role="group" aria-label="Quick cash amounts"></div>
+                    <div class="change-box" aria-live="polite">
+                        <div class="change-row">
+                            <span>Change due</span>
+                            <strong id="cash-change">—</strong>
+                        </div>
+                        <p id="cash-change-usd-note" class="change-note" hidden></p>
+                        <p id="cash-shortage" class="change-shortage" hidden></p>
+                    </div>
+                </div>
+
+                <div id="payment-khqr" class="payment-detail" hidden>
+                    <p class="payment-copy">Create a dynamic KHQR carrying this sale's exact amount and bill number. The cashier confirms the payment manually after checking the customer's banking app.</p>
+                    <div class="field-label-row">
+                        <span class="field-label">Charge the QR in</span>
+                        <div class="segmented" role="group" aria-label="KHQR currency">
+                            <button type="button" class="segment is-active" data-qr-currency="Usd" aria-pressed="true">USD</button>
+                            <button type="button" class="segment" data-qr-currency="Khr" aria-pressed="false">KHR</button>
+                        </div>
+                    </div>
+                    <button type="button" id="khqr-generate" class="btn btn-primary btn-block">
+                        @await Html.PartialAsync("_Icon", "qr")
+                        <span id="khqr-generate-label">Generate KHQR code</span>
+                    </button>
+                    <p id="khqr-preview-note" class="summary-hint khqr-preview-note" hidden></p>
+                </div>
+
+                <div id="payment-card" class="payment-detail" hidden>
+                    @if (Model.CardGatewayConfigured)
+                    {
+                        <div class="callout callout-info">
+                            @await Html.PartialAsync("_Icon", "shield")
+                            <p><strong>@Model.CardProviderName</strong> will authorize this card payment when you complete the sale.</p>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="callout callout-warning">
+                            @await Html.PartialAsync("_Icon", "alert-triangle")
+                            <p><strong>Card processing is not connected yet.</strong> Charge the customer on your standalone card terminal, then enter the terminal's approval or reference code to record the sale.</p>
+                        </div>
+                        <div class="field">
+                            <label for="card-reference">Terminal approval / reference code</label>
+                            <input id="card-reference" type="text" class="form-control" maxlength="64" autocomplete="off" spellcheck="false" placeholder="e.g. APR-482913" aria-describedby="card-reference-hint card-error" />
+                            <p id="card-reference-hint" class="field-hint">2–64 characters. The code is saved with the sale for reconciliation.</p>
+                            <p id="card-error" class="field-error" role="alert" hidden></p>
+                        </div>
+                    }
+                </div>
+
+                <button type="button" id="complete-sale" class="btn btn-accent btn-xl btn-block complete-sale" disabled>
+                    <span id="complete-label">Complete sale</span>
+                    <span id="complete-total" class="complete-total"></span>
+                </button>
+                <p class="payment-footnote">
+                    @await Html.PartialAsync("_Icon", "lock")
+                    <span>Stock, prices and totals are rechecked when the sale is completed. Double-clicking is safe.</span>
+                </p>
+            </div>
+        </section>
+
+        <p class="pos-help">Need a price change or new item? Managers update them in Products.</p>
+    </aside>
+</div>
+
+<dialog id="qr-dialog" class="modal" aria-labelledby="qr-dialog-title">
+    <div class="modal-card qr-card">
+        <div class="modal-head">
+            <div>
+                <p class="eyebrow">KHQR payment</p>
+                <h2 id="qr-dialog-title">Scan to pay</h2>
+            </div>
+            <button type="button" class="icon-btn" data-close-dialog="qr-dialog" aria-label="Close QR code">
+                @await Html.PartialAsync("_Icon", "close")
+            </button>
+        </div>
+
+        <div class="qr-body">
+            <div class="qr-image-wrap">
+                <img id="qr-image" alt="Dynamic KHQR code for this sale" width="256" height="256" />
+            </div>
+            <div class="qr-details">
+                <p class="qr-amount" id="qr-amount">—</p>
+                <dl class="qr-meta-list">
+                    <div><dt>Bill number</dt><dd id="qr-bill">—</dd></div>
+                    <div><dt>Valid until</dt><dd><span id="qr-expiry">—</span> <span id="qr-countdown" class="qr-countdown"></span></dd></div>
+                </dl>
+                <div class="callout callout-warning qr-manual-note">
+                    @await Html.PartialAsync("_Icon", "info")
+                    <p><strong>Manual confirmation.</strong> Ask the customer to scan with their banking app and wait for their payment confirmation. This POS does not verify with Bakong automatically — confirm only after you have seen the payment succeed.</p>
+                </div>
+            </div>
+        </div>
+
+        <details class="qr-payload">
+            <summary>Show KHQR payload text</summary>
+            <code id="qr-payload"></code>
+        </details>
+
+        <div id="qr-error" class="alert alert-danger" role="alert" hidden>
+            @await Html.PartialAsync("_Icon", "alert-circle")
+            <span class="alert-text" id="qr-error-text"></span>
+        </div>
+
+        <div class="modal-actions">
+            <button type="button" class="btn btn-secondary" data-close-dialog="qr-dialog">Keep cart open</button>
+            <button type="button" id="qr-confirm" class="btn btn-accent btn-lg">
+                @await Html.PartialAsync("_Icon", "check")
+                <span id="qr-confirm-label">I've received the payment</span>
+            </button>
+        </div>
+    </div>
+</dialog>
+
+<dialog id="success-dialog" class="modal" aria-labelledby="success-dialog-title">
+    <div class="modal-card success-card">
+        <span class="success-mark" aria-hidden="true">@await Html.PartialAsync("_Icon", "check")</span>
+        <p class="eyebrow">Sale complete</p>
+        <h2 id="success-dialog-title">Payment recorded</h2>
+        <p class="success-receipt">Receipt <strong id="success-receipt">—</strong></p>
+
+        <dl class="success-facts">
+            <div><dt>Total</dt><dd id="success-total">—</dd></div>
+            <div><dt>Paid with</dt><dd id="success-method">—</dd></div>
+            <div id="success-tendered-row"><dt id="success-tendered-label">Cash received</dt><dd id="success-tendered">—</dd></div>
+            <div id="success-change-row"><dt>Change due</dt><dd id="success-change">—</dd></div>
+        </dl>
+
+        <div class="modal-actions success-actions">
+            <button type="button" id="success-new" class="btn btn-accent btn-lg">
+                @await Html.PartialAsync("_Icon", "plus")
+                <span>New sale</span>
+            </button>
+            <a id="success-receipt-link" class="btn btn-secondary btn-lg" href="#" target="_blank" rel="noopener">
+                @await Html.PartialAsync("_Icon", "printer")
+                <span>Print receipt</span>
+            </a>
+        </div>
+    </div>
+</dialog>
+
+@section Scripts {
+    <script src="~/js/checkout.js" asp-append-version="true"></script>
+}

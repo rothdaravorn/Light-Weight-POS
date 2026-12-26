@@ -1,0 +1,65 @@
+@{
+    var title = ViewData["Title"] as string;
+}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#14503c" />
+    <title>@(string.IsNullOrWhiteSpace(title) ? "Borey Mart POS" : $"{title} · Borey Mart POS")</title>
+    <link rel="icon" href="~/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
+    @await RenderSectionAsync("Styles", required: false)
+</head>
+<body class="auth-body" data-auto-print="@(ViewData["AutoPrint"] as string == "true" ? "true" : null)">
+    <a class="skip-link" href="#auth-content">Skip to main content</a>
+    <partial name="_SvgSprite" />
+
+    <main class="auth-shell" id="auth-content">
+        <section class="auth-brand-panel" aria-label="About Borey Mart POS">
+            <a class="brand brand-auth" href="/" aria-label="Borey Mart POS home">
+                <span class="brand-mark" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none"><use href="#icon-store"></use></svg>
+                </span>
+                <span class="brand-text">
+                    <strong>Borey Mart</strong>
+                    <small>Neighborhood POS</small>
+                </span>
+            </a>
+
+            <div class="auth-pitch">
+                <p class="eyebrow eyebrow-light">Point of sale</p>
+                <h2>Counter sales, stock and shelves in one calm place.</h2>
+                <p class="auth-lead">A lightweight register built for the daily rhythm of a neighborhood mart — fast checkout in riel or dollars, stock that stays honest, and reports ready when the day closes.</p>
+                <ul class="auth-features">
+                    <li>
+                        <span class="auth-feature-icon">@await Html.PartialAsync("_Icon", "cart")</span>
+                        <span><strong>Quick checkout</strong><small>Search, scan, take cash, KHQR or card.</small></span>
+                    </li>
+                    <li>
+                        <span class="auth-feature-icon">@await Html.PartialAsync("_Icon", "layers")</span>
+                        <span><strong>Stock you can trust</strong><small>Every sale and adjustment is logged.</small></span>
+                    </li>
+                    <li>
+                        <span class="auth-feature-icon">@await Html.PartialAsync("_Icon", "chart")</span>
+                        <span><strong>Clear daily numbers</strong><small>Daily takings, top items and payment mix.</small></span>
+                    </li>
+                </ul>
+            </div>
+
+            <p class="auth-brand-foot">Borey Mart · Phnom Penh</p>
+        </section>
+
+        <section class="auth-form-panel">
+            @RenderBody()
+        </section>
+    </main>
+
+    <noscript>
+        <p class="noscript-banner">Borey Mart POS needs JavaScript for sign-in and checkout. Enable JavaScript in your browser and reload this page.</p>
+    </noscript>
+    <script src="~/js/app.js" asp-append-version="true"></script>
+    @await RenderSectionAsync("Scripts", required: false)
+</body>
+</html>

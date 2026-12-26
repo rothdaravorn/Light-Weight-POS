@@ -1,0 +1,127 @@
+@model ProductEditData
+@{
+    ViewData["Title"] = Model.Name;
+    var isManagement = User.IsInRole(Roles.Administrator) || User.IsInRole(Roles.Manager);
+    var stockStatus = CatalogService.StockStatus(Model.StockQuantity, Model.ReorderThreshold);
+    var margin = Model.UnitPriceUsd > 0m ? Math.Round((Model.UnitPriceUsd - Model.CostPriceUsd) * 100m / Model.UnitPriceUsd, 1) : 0m;
+    var returnUrl = $"{Context.Request.Path}{Context.Request.QueryString}";
+}
+
+<div class="page-head">
+    <div>
+        <a class="back-link" asp-action="Index">
+            @await Html.PartialAsync("_Icon", "arrow-left")
+            <span>All products</span>
+        </a>
+        <div class="title-row">
+            <h1>@Model.Name</h1>
+            <span class="badge @(Model.IsActive ? "badge-success" : "badge-neutral")">@(Model.IsActive ? "Active" : "Inactive")</span>
+        </div>
+        <p class="page-subtitle">@Model.CategoryName · SKU @Model.Sku · Barcode @Model.Barcode</p>
+    </div>
+    @if (isManagement)
+    {
+        <div class="page-actions">
+            <a class="btn btn-secondary" asp-controller="Inventory" asp-action="Adjust" asp-route-id="@Model.Id">
+                @await Html.PartialAsync("_Icon", "layers")
+                <span>Adjust stock</span>
+            </a>
+            <a class="btn btn-primary" asp-action="Edit" asp-route-id="@Model.Id">
+                @await Html.PartialAsync("_Icon", "edit")
+                <span>Edit product</span>
+            </a>
+            <form asp-action="ToggleActive" asp-route-id="@Model.Id" method="post" data-confirm="@(Model.IsActive ? "Deactivate this product? It will no longer appear at checkout." : "Reactivate this product so it can be sold again?")">
+                <input type="hidden" name="returnUrl" value="@returnUrl" />
+                <button type="submit" class="btn @(Model.IsActive ? "btn-ghost-danger" : "btn-secondary")">
+                    @(Model.IsActive ? "Deactivate" : "Reactivate")
+                </button>
+            </form>
+        </div>
+    }
+</div>
+
+@if (!Model.IsActive)
+{
+    <div class="alert alert-warning" role="status">
+        @await Html.PartialAsync("_Icon", "alert-triangle")
+        <span class="alert-text">This product is deactivated and will not appear at checkout. Its sales history is kept.</span>
+    </div>
+}
+else if (!Model.CategoryIsActive)
+{
+    <div class="alert alert-warning" role="status">
+        @await Html.PartialAsync("_Icon", "alert-triangle")
+        <span class="alert-text">Its category <strong>@Model.CategoryName</strong> is inactive, so this product is hidden from checkout until the category is reactivated.</span>
+    </div>
+}
+
+<div class="detail-grid">
+    <section class="card detail-card detail-card-main" aria-labelledby="pricing-heading">
+        <div class="card-head">
+            <div>
+                <p class="eyebrow">Retail</p>
+                <h2 id="pricing-heading">Selling price</h2>
+            </div>
+            <span class="badge @(Model.IsTaxable ? "badge-tax" : "badge-neutral")">@(Model.IsTaxable ? "Taxable" : "Tax exempt")</span>
+        </div>
+        <div class="price-display">
+            <strong>@Display.Usd(Model.UnitPriceUsd)</strong>
+            <span>per unit, before tax</span>
+        </div>
+        <p class="detail-note">
+            @if (Model.IsTaxable)
+            {
+                <span>Store tax is added at checkout on top of this price.</span>
+            }
+            else
+            {
+                <span>This product is exempt from store tax.</span>
+            }
+            Riel totals are calculated from the store's configured exchange rate at checkout.
+        </p>
+    </section>
+
+    <section class="card detail-card" aria-labelledby="stock-heading">
+        <div class="card-head">
+            <div>
+                <p class="eyebrow">Inventory</p>
+                <h2 id="stock-heading">On-hand stock</h2>
+            </div>
+            <span class="@Display.StockBadgeClass(stockStatus)">@Display.StockLabel(stockStatus)</span>
+        </div>
+        <div class="stat-pair">
+            <div>
+                <span class="stat-label">Units on hand</span>
+                <strong class="stat-value">@Display.Number(Model.StockQuantity)</strong>
+            </div>
+            <div>
+                <span class="stat-label">Reorder at</span>
+                <strong class="stat-value">@Display.Number(Model.ReorderThreshold)</strong>
+            </div>
+        </div>
+        <p class="detail-note">Stock changes at checkout and through logged inventory adjustments@(isManagement ? " — use Adjust stock to receive or correct units." : ".")</p>
+    </section>
+
+    @if (isManagement)
+    {
+        <section class="card detail-card" aria-labelledby="margin-heading">
+            <div class="card-head">
+                <div>
+                    <p class="eyebrow">Cost</p>
+                    <h2 id="margin-heading">Margin</h2>
+                </div>
+            </div>
+            <div class="stat-pair">
+                <div>
+                    <span class="stat-label">Unit cost</span>
+                    <strong class="stat-value">@Display.Usd(Model.CostPriceUsd)</strong>
+                </div>
+                <div>
+                    <span class="stat-label">Gross margin</span>
+                    <strong class="stat-value">@margin.ToString("0.#", CultureInfo.InvariantCulture)%</strong>
+                </div>
+            </div>
+            <p class="detail-note">Margin is shown before discounts, tax and overheads. Inventory value is tracked at cost.</p>
+        </section>
+    }
+</div>

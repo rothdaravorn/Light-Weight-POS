@@ -1,0 +1,172 @@
+@model SalesIndexViewModel
+@{
+    ViewData["Title"] = "Sales";
+    var filter = Model.Filter;
+    var pager = new PagerViewModel
+    {
+        Page = Model.Data.Sales.Page,
+        TotalPages = Model.Data.Sales.TotalPages,
+        TotalItems = Model.Data.Sales.TotalCount,
+        Action = "Index",
+        Controller = "Sales",
+        RouteValues = new()
+        {
+            ["search"] = filter.Search,
+            ["from"] = filter.FromDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            ["to"] = filter.ToDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            ["method"] = filter.PaymentMethod?.ToString()
+        }
+    };
+    string MethodIcon(PaymentMethod method) => method switch
+    {
+        PaymentMethod.Cash => "cash",
+        PaymentMethod.Khqr => "qr",
+        PaymentMethod.Card => "credit-card",
+        _ => "wallet"
+    };
+}
+
+<div class="page-head">
+    <div>
+        <p class="eyebrow">Sales history</p>
+        <h1>Sales</h1>
+        <p class="page-subtitle">@(Model.CanViewAll ? "Search every completed sale by receipt number, cashier, date range and payment method." : "Search your own completed sales by receipt number, date range and payment method. Managers can see the whole store.")</p>
+    </div>
+    <div class="page-actions">
+        <a class="btn btn-accent" asp-controller="Checkout" asp-action="Index">
+            @await Html.PartialAsync("_Icon", "cart")
+            <span>New sale</span>
+        </a>
+    </div>
+</div>
+
+@if (!string.IsNullOrWhiteSpace(Model.DateError))
+{
+    <div class="alert alert-warning" role="alert">
+        @await Html.PartialAsync("_Icon", "alert-triangle")
+        <span class="alert-text">@Model.DateError</span>
+    </div>
+}
+
+<section class="card filter-card" aria-label="Filter sales">
+    <form asp-controller="Sales" asp-action="Index" method="get" class="filter-bar filter-bar-sales">
+        <div class="field field-search">
+            <label for="sales-search">Receipt or cashier</label>
+            <input id="sales-search" type="search" name="search" value="@filter.Search" class="form-control" placeholder="e.g. BM-2026 or Sophea" />
+        </div>
+        <div class="field">
+            <label for="sales-from">From date</label>
+            <input id="sales-from" type="date" name="from" value="@(filter.FromDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))" class="form-control" />
+        </div>
+        <div class="field">
+            <label for="sales-to">To date</label>
+            <input id="sales-to" type="date" name="to" value="@(filter.ToDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))" class="form-control" />
+        </div>
+        <div class="field">
+            <label for="sales-method">Payment</label>
+            <select id="sales-method" name="method" class="form-control">
+                <option value="">All methods</option>
+                @foreach (var method in Enum.GetValues<PaymentMethod>())
+                {
+                    <option value="@method" selected="@(filter.PaymentMethod == method)">@Display.PaymentMethodLabel(method)</option>
+                }
+            </select>
+        </div>
+        <div class="filter-actions">
+            <button type="submit" class="btn btn-primary">
+                @await Html.PartialAsync("_Icon", "search")
+                <span>Search</span>
+            </button>
+            <a class="btn btn-ghost" asp-action="Index">Reset</a>
+        </div>
+    </form>
+</section>
+
+<div class="summary-strip">
+    <div class="summary-strip-item">
+        <span class="stat-label">Matching sales</span>
+        <strong>@Display.Number(Model.Data.TotalMatchingCount)</strong>
+        <small>@(Model.CanViewAll ? "All cashiers" : "Your receipts only")</small>
+    </div>
+    <div class="summary-strip-item">
+        <span class="stat-label">Matching total</span>
+        <strong>@Display.Usd(Model.Data.TotalMatchingUsd)</strong>
+        <small>Across all matching pages</small>
+    </div>
+    <div class="summary-strip-note">
+        @await Html.PartialAsync("_Icon", "info")
+        <span>Totals are summed on the server from the saved sales that match your filters.</span>
+    </div>
+</div>
+
+<section class="card table-card" aria-labelledby="sales-list-heading">
+    <div class="card-head">
+        <div>
+            <h2 id="sales-list-heading">Completed sales</h2>
+            <p class="card-subtitle">Newest first. Select a receipt to view or print it.</p>
+        </div>
+    </div>
+
+    @if (Model.Data.Sales.Items.Count == 0)
+    {
+        <div class="empty-state">
+            <span class="empty-icon">@await Html.PartialAsync("_Icon", "receipt")</span>
+            <h3>No sales match</h3>
+            <p>@(Model.CanViewAll ? "Try a wider date range or clear the filters. If the store is new, completed sales will appear here." : "Try a wider date range or clear the filters. Sales you complete at checkout will appear here.")</p>
+            <a class="btn btn-secondary" asp-action="Index">Reset filters</a>
+        </div>
+    }
+    else
+    {
+        <div class="table-wrap">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th scope="col">Receipt</th>
+                        <th scope="col">Date &amp; time</th>
+                        @if (Model.CanViewAll)
+                        {
+                            <th scope="col">Cashier</th>
+                        }
+                        <th scope="col" class="num">Items</th>
+                        <th scope="col">Payment</th>
+                        <th scope="col" class="num">Total USD</th>
+                        <th scope="col" class="num">Total KHR</th>
+                        <th scope="col" class="col-actions"><span class="sr-only">Receipt</span></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var sale in Model.Data.Sales.Items)
+                    {
+                        <tr>
+                            <td>
+                                <a class="receipt-link" asp-action="Details" asp-route-id="@sale.Id">@sale.ReceiptNumber</a>
+                            </td>
+                            <td class="nowrap">@sale.CreatedAtLocal</td>
+                            @if (Model.CanViewAll)
+                            {
+                                <td>@sale.CashierName</td>
+                            }
+                            <td class="num">@sale.ItemCount</td>
+                            <td>
+                                <span class="tender-tag tender-@sale.PaymentMethod.ToString().ToLowerInvariant()">
+                                    @await Html.PartialAsync("_Icon", MethodIcon(sale.PaymentMethod))
+                                    <span>@Display.PaymentMethodLabel(sale.PaymentMethod) · @Display.CurrencyLabel(sale.PaymentCurrency)</span>
+                                </span>
+                            </td>
+                            <td class="num"><strong>@Display.Usd(sale.TotalUsd)</strong></td>
+                            <td class="num">@Display.Khr(sale.TotalKhr)</td>
+                            <td class="col-actions">
+                                <a class="btn btn-sm btn-secondary" asp-action="Details" asp-route-id="@sale.Id">
+                                    <span>Receipt</span>
+                                    @await Html.PartialAsync("_Icon", "chevron-right")
+                                </a>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <partial name="_Pagination" model="pager" />
+    }
+</section>

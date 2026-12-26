@@ -1,0 +1,74 @@
+@model UserEditViewModel
+@{
+    ViewData["Title"] = $"Edit {Model.FullName}";
+    var roleItems = Model.AvailableRoles.Select(role => new SelectListItem(role, role)).ToList();
+}
+
+<div class="page-head">
+    <div>
+        <a class="back-link" asp-action="Index">
+            @await Html.PartialAsync("_Icon", "arrow-left")
+            <span>Team accounts</span>
+        </a>
+        <h1>Edit team member</h1>
+        <p class="page-subtitle">Update @Model.FullName's profile, role, active status or password. Email addresses cannot be changed here.</p>
+    </div>
+</div>
+
+<div class="narrow-form">
+    <form asp-action="Edit" asp-route-id="@Model.Id" method="post" class="card form-card form-stack">
+        <div asp-validation-summary="ModelOnly" class="validation-summary" role="alert"></div>
+
+        <div class="field">
+            <label>Email address</label>
+            <input type="email" class="form-control" value="@Model.Email" readonly aria-describedby="email-readonly-hint" />
+            <p id="email-readonly-hint" class="field-hint">Sign-in name — contact support to change it.</p>
+        </div>
+
+        <div class="field">
+            <label asp-for="FullName"></label>
+            <input asp-for="FullName" class="form-control" autocomplete="name" maxlength="100" />
+            <span asp-validation-for="FullName" class="field-error"></span>
+        </div>
+
+        <div class="field">
+            <label asp-for="Role"></label>
+            <select asp-for="Role" asp-items="roleItems" class="form-control"></select>
+            <span asp-validation-for="Role" class="field-error"></span>
+            <p class="field-hint">Changing a role takes effect for open sessions within about two minutes.</p>
+        </div>
+
+        <div class="field">
+            <label class="check-row check-row-card">
+                <input asp-for="IsActive" class="form-check-input" />
+                <span>
+                    <strong>@Html.DisplayNameFor(m => m.IsActive)</strong>
+                    <small>Inactive accounts cannot sign in, and open sessions stop working shortly after saving.</small>
+                </span>
+            </label>
+        </div>
+
+        @if (Model.IsSelf)
+        {
+            <div class="callout callout-info">
+                @await Html.PartialAsync("_Icon", "info")
+                <p><strong>This is your own account.</strong> You cannot change your own role or deactivate yourself. Another administrator must do that if needed. You can still update your name or set a new password here.</p>
+            </div>
+        }
+
+        <div class="field">
+            <label asp-for="NewPassword">New password (optional)</label>
+            <input asp-for="NewPassword" class="form-control" autocomplete="new-password" placeholder="Leave blank to keep the current password" aria-describedby="new-password-hint" />
+            <span asp-validation-for="NewPassword" class="field-error"></span>
+            <p id="new-password-hint" class="field-hint">At least 10 characters with uppercase, lowercase, a number and a symbol. Setting a new password signs the team member out elsewhere.</p>
+        </div>
+
+        <div class="form-actions">
+            <a class="btn btn-secondary" asp-action="Index">Cancel</a>
+            <button type="submit" class="btn btn-accent btn-lg">
+                @await Html.PartialAsync("_Icon", "check")
+                <span>Save changes</span>
+            </button>
+        </div>
+    </form>
+</div>

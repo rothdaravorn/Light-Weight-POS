@@ -1,0 +1,142 @@
+@model ReceiptData
+@{
+    ViewData["Title"] = $"Receipt {Model.ReceiptNumber}";
+    ViewData["BodyClass"] = "receipt-body";
+    var autoPrint = string.Equals(Context.Request.Query["print"], "1", StringComparison.Ordinal);
+    if (autoPrint)
+    {
+        ViewData["AutoPrint"] = "true";
+    }
+    var payment = Model.Payment;
+    var tenderedLabel = payment.Method switch
+    {
+        PaymentMethod.Cash => "Cash received",
+        PaymentMethod.Khqr => "KHQR amount",
+        PaymentMethod.Card => "Card amount",
+        _ => "Amount received"
+    };
+    var showProvider = payment.Method != PaymentMethod.Cash && !string.IsNullOrWhiteSpace(payment.Provider);
+}
+
+<div class="receipt-page">
+    <div class="page-head no-print">
+        <div>
+            <a class="back-link" asp-action="Index">
+                @await Html.PartialAsync("_Icon", "arrow-left")
+                <span>Back to sales</span>
+            </a>
+            <h1>Receipt @Model.ReceiptNumber</h1>
+            <p class="page-subtitle">Review the saved sale, then print an 80 mm receipt for the customer.</p>
+        </div>
+        <div class="page-actions">
+            <button type="button" class="btn btn-accent btn-lg" data-print>
+                @await Html.PartialAsync("_Icon", "printer")
+                <span>Print receipt</span>
+            </button>
+        </div>
+    </div>
+
+    <article class="receipt-card" aria-label="Receipt @Model.ReceiptNumber">
+        <header class="receipt-head">
+            <div class="receipt-store-mark" aria-hidden="true">@Display.Initials(Model.StoreName)</div>
+            <h2 class="receipt-store">@Model.StoreName</h2>
+            @if (!string.IsNullOrWhiteSpace(Model.StoreAddress))
+            {
+                <p>@Model.StoreAddress</p>
+            }
+            @if (!string.IsNullOrWhiteSpace(Model.StorePhone))
+            {
+                <p>@Model.StorePhone</p>
+            }
+        </header>
+
+        <div class="receipt-rule" aria-hidden="true"></div>
+
+        <dl class="receipt-meta">
+            <div><dt>Receipt</dt><dd>@Model.ReceiptNumber</dd></div>
+            <div><dt>Date</dt><dd>@Model.CreatedAtLocal</dd></div>
+            <div><dt>Cashier</dt><dd>@Model.CashierName</dd></div>
+            <div><dt>Payment</dt><dd>@Display.PaymentMethodLabel(payment.Method) · @Display.PaymentStatusLabel(payment.Status)</dd></div>
+        </dl>
+
+        <div class="receipt-rule" aria-hidden="true"></div>
+
+        <table class="receipt-items">
+            <thead>
+                <tr>
+                    <th scope="col">Item</th>
+                    <th scope="col" class="num">Qty</th>
+                    <th scope="col" class="num">Unit</th>
+                    <th scope="col" class="num">Amount</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var item in Model.Items)
+                {
+                    <tr>
+                        <td>
+                            <span class="receipt-item-name">@item.ProductName</span>
+                            <small class="receipt-item-sku">@item.Sku@(item.IsTaxable ? string.Empty : " · tax exempt")</small>
+                        </td>
+                        <td class="num">@item.Quantity</td>
+                        <td class="num">@item.UnitPriceUsd.ToString("0.00", CultureInfo.InvariantCulture)</td>
+                        <td class="num">@item.LineTotalUsd.ToString("0.00", CultureInfo.InvariantCulture)</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+
+        <div class="receipt-rule" aria-hidden="true"></div>
+
+        <dl class="receipt-totals">
+            <div><dt>Subtotal</dt><dd>@Display.Usd(Model.SubtotalUsd)</dd></div>
+            @if (Model.DiscountTotalUsd > 0m || Model.DiscountPercent > 0m)
+            {
+                <div class="receipt-discount">
+                    <dt>Discount (@Model.DiscountPercent.ToString("0.##", CultureInfo.InvariantCulture)%)</dt>
+                    <dd>−@Display.Usd(Model.DiscountTotalUsd)</dd>
+                </div>
+            }
+            <div><dt>Tax (@Model.TaxRatePercent.ToString("0.##", CultureInfo.InvariantCulture)%)</dt><dd>@Display.Usd(Model.TaxTotalUsd)</dd></div>
+            <div class="receipt-grand-total"><dt>Total</dt><dd>@Display.Usd(Model.TotalUsd)</dd></div>
+            <div class="receipt-khr"><dt>Total in KHR</dt><dd>@Display.Khr(Model.TotalKhr)</dd></div>
+            <div class="receipt-rate"><dt>Exchange rate</dt><dd>1 USD = @Display.Number(Model.ExchangeRateKhrPerUsd) KHR</dd></div>
+        </dl>
+
+        <div class="receipt-rule" aria-hidden="true"></div>
+
+        <dl class="receipt-totals receipt-payment">
+            @if (showProvider)
+            {
+                <div><dt>Recorded via</dt><dd>@payment.Provider</dd></div>
+            }
+            @if (!string.IsNullOrWhiteSpace(payment.ExternalReference))
+            {
+                <div><dt>Reference</dt><dd>@payment.ExternalReference</dd></div>
+            }
+            <div><dt>@tenderedLabel</dt><dd>@Display.Money(payment.AmountTendered, payment.Currency)</dd></div>
+            @if (payment.Currency == CurrencyCode.Khr && payment.Method == PaymentMethod.Cash)
+            {
+                <div><dt>In USD</dt><dd>@Display.Usd(Money.ToUsd(payment.AmountTendered, payment.ExchangeRateKhrPerUsd))</dd></div>
+            }
+            @if (payment.Method == PaymentMethod.Cash)
+            {
+                <div class="receipt-change"><dt>Change</dt><dd>@Display.Money(payment.ChangeAmount, payment.Currency)</dd></div>
+                @if (payment.Currency == CurrencyCode.Khr && payment.ChangeAmountUsd > 0m)
+                {
+                    <div class="receipt-rate"><dt>Change in USD (approx.)</dt><dd>@Display.Usd(payment.ChangeAmountUsd)</dd></div>
+                }
+            }
+            <div><dt>Paid at</dt><dd>@payment.PaidAtLocal</dd></div>
+        </dl>
+
+        <footer class="receipt-foot">
+            @if (!string.IsNullOrWhiteSpace(Model.ReceiptFooter))
+            {
+                <p class="receipt-thanks">@Model.ReceiptFooter</p>
+            }
+            <p>Keep this receipt for returns and exchanges.</p>
+            <p class="receipt-tech">Prices in USD@(Model.TaxRatePercent > 0m ? " · Tax added to taxable items" : string.Empty) · KHR rounded to whole riel</p>
+        </footer>
+    </article>
+</div>

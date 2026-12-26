@@ -1,0 +1,35 @@
+@{
+    Layout = "_AuthLayout";
+    ViewData["Title"] = "Access denied";
+    var isSignedIn = User.Identity?.IsAuthenticated == true;
+    var displayName = User.FindFirst("full_name")?.Value ?? User.Identity?.Name ?? "there";
+}
+
+<div class="auth-card auth-card-center">
+    <span class="status-orb status-orb-warning" aria-hidden="true">@await Html.PartialAsync("_Icon", "lock")</span>
+    <p class="eyebrow">403 · Access denied</p>
+    <h1>That area isn't part of your role</h1>
+    <p class="auth-subtitle">
+        @if (isSignedIn)
+        {
+            <span>You're signed in as <strong>@displayName</strong>, but your role doesn't include this page. If you need access, ask a store administrator to update your role.</span>
+        }
+        else
+        {
+            <span>Sign in with an account that has permission to open this page.</span>
+        }
+    </p>
+    <div class="auth-actions">
+        @if (isSignedIn)
+        {
+            <a class="btn btn-primary" asp-controller="Home" asp-action="Index">Go to my workspace</a>
+            <form asp-controller="Account" asp-action="Logout" method="post">
+                <button type="submit" class="btn btn-secondary">Sign in as someone else</button>
+            </form>
+        }
+        else
+        {
+            <a class="btn btn-primary" asp-controller="Account" asp-action="Login">Go to sign in</a>
+        }
+    </div>
+</div>

@@ -1,0 +1,165 @@
+@model ProductFormViewModel
+@{
+    var isEdit = Model.IsEdit;
+    ViewData["Title"] = isEdit ? $"Edit {Model.Name}" : "Add product";
+    var categoryItems = Model.Categories
+        .Select(c => new SelectListItem($"{c.Name}{(c.IsActive ? string.Empty : " (inactive)")}", c.Id.ToString(CultureInfo.InvariantCulture)))
+        .ToList();
+    var hasActiveCategory = Model.Categories.Any(c => c.IsActive);
+}
+
+<div class="page-head">
+    <div>
+        <a class="back-link" asp-action="@(isEdit ? "Details" : "Index")" asp-route-id="@(isEdit ? Model.Id : (int?)null)">
+            @await Html.PartialAsync("_Icon", "arrow-left")
+            <span>@(isEdit ? "Back to product" : "All products")</span>
+        </a>
+        <h1>@(isEdit ? "Edit product" : "Add a product")</h1>
+        <p class="page-subtitle">@(isEdit ? "Update catalogue details and pricing. Stock moves only through Inventory adjustments." : "Create a catalogue item with its price, tax flag and optional opening stock.")</p>
+    </div>
+</div>
+
+<form asp-action="@(isEdit ? "Edit" : "Create")" asp-route-id="@(isEdit ? Model.Id : (int?)null)" method="post" class="form-layout">
+    <div asp-validation-summary="ModelOnly" class="validation-summary" role="alert"></div>
+
+    <section class="card form-card" aria-labelledby="basics-heading">
+        <div class="card-head">
+            <div>
+                <p class="eyebrow">Identity</p>
+                <h2 id="basics-heading">Product basics</h2>
+            </div>
+        </div>
+        <div class="form-grid">
+            <div class="field field-span-2">
+                <label asp-for="Name"></label>
+                <input asp-for="Name" class="form-control" autocomplete="off" placeholder="e.g. Jasmine Rice 5kg" />
+                <span asp-validation-for="Name" class="field-error"></span>
+            </div>
+
+            <div class="field">
+                <label asp-for="Sku"></label>
+                <input asp-for="Sku" class="form-control code-input" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="e.g. GRO-RIC-005" aria-describedby="sku-hint" />
+                <span asp-validation-for="Sku" class="field-error"></span>
+                <p id="sku-hint" class="field-hint">Letters, numbers, dot, hyphen or underscore. Saved uppercase.</p>
+            </div>
+
+            <div class="field">
+                <label asp-for="Barcode"></label>
+                <input asp-for="Barcode" class="form-control code-input" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Scan or type barcode" />
+                <span asp-validation-for="Barcode" class="field-error"></span>
+                <p class="field-hint">4–32 characters. Must be unique.</p>
+            </div>
+
+            <div class="field field-span-2">
+                <label asp-for="CategoryId"></label>
+                <select asp-for="CategoryId" asp-items="categoryItems" class="form-control">
+                    <option value="">Choose a category</option>
+                </select>
+                <span asp-validation-for="CategoryId" class="field-error"></span>
+                @if (!hasActiveCategory)
+                {
+                    <p class="field-hint field-hint-warning">There are no active categories. <a asp-controller="Categories" asp-action="Index">Create or reactivate a category</a> first.</p>
+                }
+            </div>
+        </div>
+    </section>
+
+    <section class="card form-card" aria-labelledby="pricing-heading">
+        <div class="card-head">
+            <div>
+                <p class="eyebrow">Money</p>
+                <h2 id="pricing-heading">Price and tax</h2>
+                <p class="card-subtitle">Prices are entered in USD. KHR totals are computed at checkout from the store exchange rate.</p>
+            </div>
+        </div>
+        <div class="form-grid">
+            <div class="field">
+                <label asp-for="UnitPriceUsd"></label>
+                <div class="money-input">
+                    <span aria-hidden="true">$</span>
+                    <input asp-for="UnitPriceUsd" class="form-control" type="number" step="0.01" min="0.01" inputmode="decimal" autocomplete="off" />
+                    <small>USD</small>
+                </div>
+                <span asp-validation-for="UnitPriceUsd" class="field-error"></span>
+                <p class="field-hint">Selling price for one unit, before tax.</p>
+            </div>
+
+            <div class="field">
+                <label asp-for="CostPriceUsd"></label>
+                <div class="money-input">
+                    <span aria-hidden="true">$</span>
+                    <input asp-for="CostPriceUsd" class="form-control" type="number" step="0.01" min="0" inputmode="decimal" autocomplete="off" />
+                    <small>USD</small>
+                </div>
+                <span asp-validation-for="CostPriceUsd" class="field-error"></span>
+                <p class="field-hint">Used for inventory value. Enter 0 if unknown.</p>
+            </div>
+
+            <div class="field field-span-2">
+                <label class="check-row check-row-card">
+                    <input asp-for="IsTaxable" class="form-check-input" />
+                    <span>
+                        <strong>@Html.DisplayNameFor(m => m.IsTaxable)</strong>
+                        <small>When checked, the store tax rate is added on top of the unit price at checkout. Uncheck for exempt staples.</small>
+                    </span>
+                </label>
+            </div>
+        </div>
+    </section>
+
+    <section class="card form-card" aria-labelledby="stock-heading">
+        <div class="card-head">
+            <div>
+                <p class="eyebrow">Inventory</p>
+                <h2 id="stock-heading">Stock levels</h2>
+            </div>
+        </div>
+        <div class="form-grid">
+            <div class="field">
+                @if (isEdit)
+                {
+                    <label asp-for="StockQuantity">Current stock</label>
+                    <input asp-for="StockQuantity" class="form-control" type="number" readonly aria-describedby="stock-edit-hint" />
+                    <p id="stock-edit-hint" class="field-hint">Stock is read-only here. Use <a asp-controller="Inventory" asp-action="Adjust" asp-route-id="@Model.Id">Adjust stock</a> so every movement is recorded with a reason.</p>
+                }
+                else
+                {
+                    <label asp-for="StockQuantity"></label>
+                    <input asp-for="StockQuantity" class="form-control" type="number" step="1" min="0" inputmode="numeric" />
+                    <span asp-validation-for="StockQuantity" class="field-error"></span>
+                    <p class="field-hint">Optional starting quantity. Recorded as an audited “Opening stock” movement.</p>
+                }
+            </div>
+
+            <div class="field">
+                <label asp-for="ReorderThreshold"></label>
+                <input asp-for="ReorderThreshold" class="form-control" type="number" step="1" min="0" inputmode="numeric" />
+                <span asp-validation-for="ReorderThreshold" class="field-error"></span>
+                <p class="field-hint">The product joins the low-stock list when on-hand stock falls to this number.</p>
+            </div>
+        </div>
+
+        @if (isEdit)
+        {
+            <div class="form-status-line">
+                <span class="badge @(Model.IsActive ? "badge-success" : "badge-neutral")">@(Model.IsActive ? "Product is active" : "Product is inactive")</span>
+                <span class="field-hint">Use Deactivate or Reactivate on the product page to change availability at checkout.</span>
+            </div>
+        }
+    </section>
+
+    <div class="form-actions">
+        @if (isEdit)
+        {
+            <a class="btn btn-secondary" asp-action="Details" asp-route-id="@Model.Id">Cancel</a>
+        }
+        else
+        {
+            <a class="btn btn-secondary" asp-action="Index">Cancel</a>
+        }
+        <button type="submit" class="btn btn-accent btn-lg">
+            @await Html.PartialAsync("_Icon", "check")
+            <span>@(isEdit ? "Save changes" : "Add product")</span>
+        </button>
+    </div>
+</form>

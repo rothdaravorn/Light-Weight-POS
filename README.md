@@ -1,0 +1,561 @@
+# Borey Mart — Light-Weight POS
+
+A complete, secure, responsive point-of-sale web application for a neighborhood mart, built with **ASP.NET Core MVC (.NET 11)**, **SQL Server + EF Core 11**, **ASP.NET Core Identity**, and plain Razor views + vanilla JavaScript. It runs with **no external APIs, CDNs, web fonts or remote assets** — every style, script, icon, and QR image is served locally.
+
+Core capabilities:
+
+- **Checkout** — search or scan products by name/SKU/barcode, cart with quantity editing/removal and stock caps, server-computed pricing, cash (USD or KHR), dynamic KHQR (local EMVCo payload + locally rendered PNG QR), and card payment, with printable receipts.
+- **Products & Categories** — create/edit/deactivate products with SKU, barcode, category, USD price, cost, taxability, stock, reorder threshold; category management.
+- **Inventory** — stock adjustments with reason, note, timestamp and user audit trail; low-stock and out-of-stock views.
+- **Sales** — searchable history and receipt details; cashiers see only their own sales, managers/administrators see all.
+- **Reports** — manager dashboard (today, month, 14-day and 12-month trends, top 10 items, payment mix, stock alerts) and date-range reports with daily rows.
+- **Settings & Users** — store profile, tax rate, KHR exchange rate, discount cap, receipt prefix/footer, KHQR merchant configuration, and administrator-only user management (roles, lockout, deactivation).
+- **Dual currency** — USD is the base currency for all stored money; KHR totals are derived from the configured exchange rate and rounded to whole riel.
+
+---
+
+## Contents
+
+1. [Architecture](#architecture)
+2. [Project structure](#project-structure)
+3. [Business rules](#business-rules)
+4. [Roles and permissions](#roles-and-permissions)
+5. [Prerequisites](#prerequisites)
+6. [Configuration and secrets](#configuration-and-secrets)
+7. [Database setup: SQL Server, migrations, seed data](#database-setup-sql-server-migrations-seed-data)
+8. [Build, test and run](#build-test-and-run)
+9. [NuGet packages and why they are used](#nuget-packages-and-why-they-are-used)
+10. [Security notes](#security-notes)
+11. [Test suite](#test-suite)
+12. [Manual verification checklist](#manual-verification-checklist)
+13. [Integration assumptions and future work](#integration-assumptions-and-future-work)
+14. [Verification notes for this workspace](#verification-notes-for-this-workspace)
+
+---
+
+## Architecture
+
+The solution is a single ASP.NET Core MVC web project plus an xUnit test project, split into layers by folder and namespace.
+
+| Layer | Location | Responsibility |
+|---|---|---|
+| **Domain** | `src/LightWeightPOS.Web/Domain` | Entities (`Product`, `Category`, `Sale`, `SaleItem`, `Payment`, `StockAdjustment`, `StoreSettings`, `ApplicationUser`), enums and `Roles`. No persistence or UI concerns. |
+| **Application** | `src/LightWeightPOS.Web/Application` | Business services and DTOs: `PricingEngine`, `CheckoutService`, `KhqrPayloadBuilder`, `CatalogService`, `ProductService`, `CategoryService`, `InventoryService`, `SalesService`, `ReportService`, `StoreSettingsService`, `Money`, `TimeZoneHelper`, payment abstractions. Services depend on `ApplicationDbContext` and small interfaces. |
+| **Infrastructure** | `src/LightWeightPOS.Web/Infrastructure` | EF Core `ApplicationDbContext`, entity configurations, the initial migration, `DbInitializer` (dev seeding), options classes, and the Identity claims principal factory. |
+| **Web (MVC)** | `src/LightWeightPOS.Web/Web` + `Views` + `wwwroot` + `ViewModels` | Razor views (server-rendered, model-bound), MVC controllers, the JSON checkout/catalog APIs, view models, filters (`ApiExceptionFilter`), helpers (`AppController`, `Display`), CSS/JS. |
+| **Composition root** | `src/LightWeightPOS.Web/Program.cs` | Configuration binding, DI registration, Identity/cookie/auth setup, antiforgery, JSON options, security headers/CSP, startup migrate/seed switches, middleware pipeline, routing. |
+
+### Key request flows
+
+**Page requests** follow classic MVC: route → `[Authorize]` controller action → application service → `ApplicationDbContext` → Razor view. Forms post back with `AutoValidateAntiforgeryToken` applied globally.
+
+**Checkout** uses three JSON endpoints (all `[Authorize]`, `[AutoValidateAntiforgeryToken]`, `[ApiController]`, `ApiExceptionFilter`):
+
+| Endpoint | Purpose |
+|---|---|
+| `POST /api/checkout/quote` | Re-prices the cart from database prices/settings on every change. |
+| `POST /api/checkout/qr-preview` | Returns a 5-minute dynamic KHQR payload, PNG data URL, bill number and expiry. |
+| `POST /api/checkout/complete` | Atomically records the sale, items, payment, stock update and stock movement in a serializable transaction. |
+| `GET /api/catalog` | Returns active products (with stock status) and categories for the POS terminal. |
+
+The browser sends only **product IDs, quantities, discount percent, payment choice and the idempotency token**. Prices, tax, exchange rate, stock checks, discount permission and totals are always recomputed on the server by the shared `PricingEngine` — the same code used for quotes, completion and development seed sales: 
+
+1. `quote` validates the cart, loads active products, checks stock, and returns the priced quote. Nothing is persisted.
+2. `complete` re-validates and re-prices the same cart (it never trusts a previous quote), validates the payment details, draws a receipt number from the SQL sequence, then commits inside a `Serializable` transaction. `Product.RowVersion` (`rowversion`) guards concurrent stock updates; `CheckoutToken` has a unique index so a network retry with the same token returns the original sale instead of charging twice.
+3. The JS terminal creates a UUID `checkoutToken` per sale, keeps it across retries, and regenerates it only after a completed sale or a 409 token collision.
+
+**Receipt numbers** come from `IReceiptNumberGenerator` → `SqlReceiptNumberGenerator`, which executes `SELECT NEXT VALUE FOR dbo.[ReceiptNumberSequence]` and formats `{PREFIX}-{local yyyyMMdd}-{seq:000000}` using the store time zone. The seed creates historical sample sales with their own receipt numbers and does not consume the sequence, so the first real sale of the day is cleanly numbered `…-000001`.
+
+**KHQR** is produced entirely locally. `KhqrPayloadBuilder` writes an EMVCo-style TLV payload (payload format `01`, dynamic point of initiation `12`, Bakong account in tag `29` sub-tag `00`, MCC `52`, currency `53` = `840`/`116`, amount `54`, country `58` = `KH`, merchant name `59`, city `60`, additional data `62` with bill/mobile/store/terminal sub-tags, creation/expiry timestamps `99`, and CRC `63`). The checksum is **CRC-16/CCITT-FALSE** (polynomial `0x1021`, initial value `0xFFFF`). `QRCoderRenderer` renders the payload to a PNG data URL, so the browser never calls an external QR service. The QR preview expires after five minutes; checkout records the QR payload, bill number and amount on the payment row. **Payment confirmation is manual by the cashier** (there is no Bakong verification call in this build).
+
+**Dual currency.** `Money` centralises rounding: USD to 2 decimals, KHR to whole riel, both away from zero. Line totals use the rounded unit price. KHR totals are `round(totalUsd × ExchangeRateKhrPerUsd)`.
+
+**Reports** load completed sales within the UTC bounds corresponding to the store's local time zone (`Store:TimeZoneId`, default `Asia/Phnom_Penh`) and aggregate in memory into daily/monthly points, top items by quantity/gross, payment mix (with USD vs KHR cash split), and stock alerts. Voided sales are excluded. Date-range queries are validated (start ≤ end, at most 366 inclusive days).
+
+**API errors** are consistent: automatic model-validation `400` problem details, business-rule `CheckoutValidationException` → `422` `ValidationProblemDetails` with field keys (e.g. `items`, `discountPercent`, `payment.tenderedAmount`, `payment.cardReference`, `payment.qrBillNumber`, `checkoutToken`), concurrency/token conflicts → `409`, unauthenticated → `401` `application/problem+json`, forbidden → `403`, unexpected → `500` problem details.
+
+---
+
+## Project structure
+
+```text
+Light_Weight_POS/
+├─ LightWeightPOS.sln                  # Web + test projects
+├─ Directory.Build.props               # Nullable, implicit usings, latest C#, shared settings
+├─ dotnet-tools.json                   # Local dotnet-ef 11.0.1 tool manifest
+├─ .gitignore
+├─ README.md
+├─ src/
+│  └─ LightWeightPOS.Web/
+│     ├─ LightWeightPOS.Web.csproj
+│     ├─ Program.cs                    # Composition root + middleware pipeline
+│     ├─ appsettings.json              # Non-secret defaults; empty connection string; switches off
+│     ├─ appsettings.Development.json  # LocalDB connection string, dev seed emails, switches on
+│     ├─ Properties/launchSettings.json
+│     ├─ Domain/
+│     │  ├─ Entities/                  # Product, Category, Sale, SaleItem, Payment, StockAdjustment, StoreSettings, ApplicationUser
+│     │  └─ Enums/Enums.cs             # PaymentMethod, CurrencyCode, PaymentStatus, SaleStatus
+│     ├─ Application/
+│     │  ├─ Catalog/                   # POS catalog query
+│     │  ├─ Categories/                # Category management
+│     │  ├─ Checkout/                  # PricingEngine, CheckoutService, KhqrPayloadBuilder, CheckoutDtos, CheckoutInfrastructure
+│     │  ├─ Common/                    # Money, TimeZoneHelper, OperationResult, PagedResult
+│     │  ├─ Inventory/                 # Stock queries and adjustments
+│     │  ├─ Payments/Payments.cs       # IQrCodeRenderer/QRCoderRenderer, ICardPaymentGateway/ManualCardTerminalGateway
+│     │  ├─ Products/                  # Product management
+│     │  ├─ Reports/                   # Dashboard and date-range reporting
+│     │  ├─ Sales/                     # Sales history and details
+│     │  └─ Settings/                  # Store settings, validation, defaults
+│     ├─ Infrastructure/
+│     │  ├─ Data/
+│     │  │  ├─ ApplicationDbContext.cs
+│     │  │  ├─ DbInitializer.cs        # Idempotent dev seed: roles, users, settings, catalog, sample sales
+│     │  │  ├─ Configurations/         # EF Core entity mappings and indexes
+│     │  │  └─ Migrations/             # 20261226014606_InitialCreate + snapshot
+│     │  ├─ Identity/ApplicationUserClaimsPrincipalFactory.cs
+│     │  └─ Options/                   # StoreOptions, SeedOptions
+│     ├─ ViewModels/                   # MVC form/list/report view models
+│     ├─ Web/
+│     │  ├─ Controllers/               # Account, Home, Checkout, Products, Categories, Inventory, Sales, Reports, Settings, Users
+│     │  │  └─ Api/                    # CatalogApiController, CheckoutApiController
+│     │  ├─ Filters/ApiExceptionFilterAttribute.cs
+│     │  └─ Helpers/                   # AppController (shared MVC helpers), Display
+│     ├─ Views/                        # Razor views: Account, Categories, Checkout, Home, Inventory, Products, Reports, Sales, Settings, Shared, Users
+│     └─ wwwroot/
+│        ├─ css/site.css, css/checkout.css
+│        ├─ js/app.js                  # Navigation, dialogs, confirmations, print helpers
+│        ├─ js/checkout.js             # POS terminal logic (cart, quotes, payments, KHQR, receipt dialog)
+│        └─ favicon.svg
+└─ tests/
+   └─ LightWeightPOS.Tests/
+      ├─ LightWeightPOS.Tests.csproj
+      ├─ NuGet.config                   # Pins nuget.org as package source for reproducible restore
+      ├─ TestFakes.cs                   # Fixed clock, receipt generator, no-op transaction coordinator, fake QR/card gateway
+      ├─ PricingEngineTests.cs
+      ├─ KhqrPayloadBuilderTests.cs
+      ├─ TimeZoneHelperTests.cs
+      ├─ StoreSettingsServiceTests.cs
+      ├─ CheckoutServiceTests.cs
+      ├─ ReportServiceTests.cs
+      └─ WebAppSmokeTests.cs            # WebApplicationFactory integration tests through the real pipeline
+```
+
+> Razor views must live in `src/LightWeightPOS.Web/Views` (the project root) so compiled view identifiers match MVC's `/Views/...` lookup. Keeping them under `Web/Views` caused "view not found" at runtime; this was caught by the integration tests and fixed.
+
+### Data model relationships
+
+- `Category 1 ── * Product` (restrict delete; category has unique name).
+- `Product 1 ── * SaleItem` (restrict delete; sale items keep snapshots of name, SKU, barcode, unit price, taxability so history does not change when products are edited).
+- `Sale 1 ── * SaleItem` (cascade), `Sale 1 ── 1 Payment` (cascade, unique `SaleId`), `Sale * ── 1 ApplicationUser Cashier` (restrict).
+- `Product 1 ── * StockAdjustment`, `ApplicationUser 1 ── * StockAdjustment` (restrict); adjustments are the audit trail for opening stock, sales (−qty) and manual corrections.
+- `StoreSettings` is a singleton row (`Id = 1`), not identity-generated.
+- Unique indexes: `Products.Sku`, `Products.Barcode`, `Categories.Name`, `Sales.ReceiptNumber`, `Sales.CheckoutToken`, `Payments.SaleId`; query indexes on `Sales(Status, CreatedAtUtc)`, `Sales(CreatedAtUtc)`, `Payments(PaidAtUtc)`, `Payments(Method)`, `Products(IsActive, StockQuantity, ReorderThreshold)`, etc.
+
+---
+
+## Business rules
+
+### Pricing
+
+All money is USD with 2 decimals; rounding is **away from zero** (`MidpointRounding.AwayFromZero`).
+
+For each cart line (quantity 1–999 per line; duplicate product lines are merged):
+
+```text
+unitPrice      = round(unitPriceUsd, 2)
+lineTotal      = round(unitPrice × quantity, 2)
+subtotal       = Σ lineTotal
+discount       = round(subtotal × discountPercent / 100, 2)
+taxableSubtotal = Σ lineTotal where product.IsTaxable
+tax            = round(taxableSubtotal × (1 − discountPercent / 100) × taxRatePercent / 100, 2)
+total          = subtotal − discount + tax
+totalKhr       = round(total × exchangeRateKhrPerUsd)        // whole riel
+```
+
+- Prices are **tax-exclusive**; the store tax rate (seed 10%) applies only to products flagged `IsTaxable`. Non-taxable goods (e.g. fresh produce and eggs in the seed) are still discountable as part of the order but attract no tax.
+- Discount is an **order-level percent** (0–100), limited for checkout to `MaxManualDiscountPercent` (seed 30%). Cashiers cannot apply discounts at all (server rejects any non-zero discount from a cashier).
+- The quote returns `subtotalUsd`, `discountPercent`, `discountTotalUsd`, `taxRatePercent`, `taxTotalUsd`, `totalUsd`, `totalKhr`, `exchangeRateKhrPerUsd` and per-line details including current stock.
+
+### Payments
+
+| Method | Currency | Rules |
+|---|---|---|
+| **Cash** | USD | `tenderedAmount` must be ≥ total and ≤ 1,000,000,000, at most 2 decimals. Change = tendered − total (USD); change in USD is the same. |
+| **Cash** | KHR | `tenderedAmount` must be ≥ `totalKhr` and a whole-riel amount. Change = tendered − totalKhr; `changeAmountUsd = round(changeKhr / exchangeRate, 2)`. |
+| **KHQR** | USD or KHR | Only when `KhqrEnabled`. USD amount has 2 decimals; KHR amount is whole riel. Requires KHQR configuration (Bakong account, merchant name, city, MCC). Bill number optional — one is generated (`{PREFIX}{yyMMddHHmmss}{100–999}`); supplied bill numbers must match `^[A-Za-z0-9-]{4,25}$`. Server rebuilds the payload at completion for the authoritative total. Cashier confirms the customer's payment manually. |
+| **Card** | USD | Only USD. With the default **manual terminal** gateway (`IsConfigured = false`), the cashier enters the terminal's approval/reference code (2–64 characters, stored trimmed). `CheckoutService` does not call the gateway. When a configured `ICardPaymentGateway` is registered, `CheckoutService` calls `AuthorizeAsync` and records the gateway's provider and reference; a decline rejects the sale with `payment.cardReference` and nothing is persisted. |
+
+At completion the payment row stores method, provider label, status `Captured`, currency, amount in USD, amount tendered, change (in payment currency and USD), exchange rate, paid-at timestamp, plus QR payload or external reference.
+
+### Validation and consistency
+
+- Stock is checked during quote and again inside the completion transaction. Requesting more than on-hand, inactive products, unknown products, empty carts, zero/negative/over-999 quantities, more than 100 lines, or invalid discounts produces `422` errors; stock messages name each affected product.
+- Completion wraps sale + items + payment + product stock update + `StockAdjustment` rows in `SqlServerTransactionCoordinator.ExecuteAsync` (`BeginTransactionAsync(IsolationLevel.Serializable)`); failures roll back everything.
+- A completed sale's `StockAdjustment` reason is `Sale {ReceiptNumber}`, with before/after quantities and the cashier as the adjusting user.
+- Idempotency: the same `CheckoutToken` + same cashier returns the original sale response (no new receipt number, no second stock deduction). The same token used by a different cashier returns `409` with key `checkoutToken`. `DbUpdateConcurrencyException` / duplicate-token `DbUpdateException` are handled as conflict/retry semantics. Tokens must be non-empty GUIDs.
+
+### Store settings
+
+Editable by administrators on **Settings** and validated server-side (`StoreSettingsService.Validate`):
+
+- Store name (required, ≤ 100), address (≤ 200), phone (≤ 30), receipt footer (≤ 160), receipt prefix (normalised to 2–4 letters, uppercased; default `BM`).
+- Tax rate 0–100%; exchange rate 1–100,000 KHR per USD (4 decimals); max manual discount 0–100%.
+- KHQR: enable switch, Bakong account ID (required ≤ 64 when enabled; trimmed, normalised to lowercase), merchant name (required when enabled, printable ASCII ≤ 25), city (required when enabled, ≤ 15), mobile number (optional, ≤ 25, digits/`+`/`-`/space), store label (≤ 25), terminal label (≤ 25), MCC (4 digits). Optional KHQR text fields are sanitised to printable ASCII for the payload.
+
+---
+
+## Roles and permissions
+
+Roles: **Administrator**, **Manager**, **Cashier**. Accounts are created only by an administrator — there is no public sign-up. Deactivating a user or changing their role refreshes the security stamp, so existing sessions are invalidated within the 2-minute security-stamp validation interval; inactive users cannot sign in.
+
+| Area | Administrator | Manager | Cashier |
+|---|---|---|---|
+| Checkout terminal | ✔ | ✔ | ✔ |
+| Manual discount at checkout | ✔ up to configured max | ✔ up to configured max | ✘ (server-enforced) |
+| Products list/details | ✔ | ✔ | ✔ (read-only) |
+| Create / edit / deactivate products, manage categories | ✔ | ✔ | ✘ |
+| Cost price visibility | ✔ | ✔ | hidden in product UI |
+| Inventory list, adjustments, low-stock views | ✔ | ✔ | ✘ |
+| Sales history and receipt details | ✔ all sales | ✔ all sales | ✔ own sales only |
+| Reports (dashboard, date range) | ✔ | ✔ | ✘ |
+| Store settings (incl. KHQR, tax, FX, discount cap) | ✔ | ✘ | ✘ |
+| Users (create, edit, role, lockout, activate/deactivate) | ✔ | ✘ | ✘ |
+
+Landing page after sign-in: Administrator/Manager → `/Reports`; Cashier → `/Checkout`. Unauthorized page requests redirect to `/Account/AccessDenied`; unauthorized API requests get `403` `application/problem+json`.
+
+---
+
+## Prerequisites
+
+- **.NET SDK 11** (this workspace built with 11.0.101; target framework `net11.0`).
+- **SQL Server** — any of: SQL Server LocalDB (Windows, default dev connection string), SQL Server Express/Developer/Standard, or a remote SQL Server instance. The migration targets SQL Server (`rowversion`, sequences, `datetime2`, `decimal`).
+- The **`dotnet-ef` 11.0.1** local tool is pinned in `dotnet-tools.json`; restore it with `dotnet tool restore` (no global install needed).
+- Optional: a browser and `node` for JS syntax checks.
+
+> In this sandbox the local `dotnet` on `PATH` was runtime-only; commands below assume the .NET 11 SDK is on `PATH`. If you use a user-local install like this workspace, prepend it (PowerShell): `$env:PATH = "$env:USERPROFILE\.dotnet;$env:PATH"`.
+
+---
+
+## Configuration and secrets
+
+`appsettings.json` holds safe defaults and empty secrets. `appsettings.Development.json` supplies the LocalDB connection string, development seed emails and turns startup migrate/seed on. **No passwords are stored in any file.**
+
+| Key | Meaning | Default / dev value |
+|---|---|---|
+| `ConnectionStrings:DefaultConnection` | SQL Server connection string | Empty in base; LocalDB `Server=(localdb)\MSSQLLocalDB;Database=BoreyMartPos;Trusted_Connection=True;MultipleActiveResultSets=true;TrustServerCertificate=True` in Development |
+| `Database:MigrateOnStartup` | Apply EF migrations when the app starts | `false` base, `true` Development |
+| `Database:SeedOnStartup` | Run `DbInitializer.SeedAsync` when the app starts | `false` base, `true` Development |
+| `Store:TimeZoneId` | IANA (or Windows) time zone for business dates, reports and receipt date stamps | `Asia/Phnom_Penh` (fails fast at startup if invalid) |
+| `Seed:Enabled` | Master switch for seeding | `false` base, `true` Development |
+| `Seed:IncludeSampleSales` | Generate deterministic sample sales history (previous 35 days, excluding today) | `true` |
+| `Seed:AdminEmail` / `Seed:ManagerEmail` / `Seed:CashierEmail` | Seed account emails | Empty in base; `admin@boreymart.local`, `manager@boreymart.local`, `cashier@boreymart.local` in Development |
+| `Seed:AdminFullName` / `Seed:ManagerFullName` / `Seed:CashierFullName` | Display names | `Borey Mart Administrator`, `Dara Sok`, `Sophea Chan` |
+| `Seed:AdminPassword` / `Seed:ManagerPassword` / `Seed:CashierPassword` | Initial passwords | **Empty — must be supplied via user-secrets or environment variables** |
+
+### Supplying passwords (required for first Development run)
+
+From the repository root:
+
+```powershell
+dotnet user-secrets set "Seed:AdminPassword"   "<strong-password>" --project src\LightWeightPOS.Web
+dotnet user-secrets set "Seed:ManagerPassword" "<strong-password>" --project src\LightWeightPOS.Web
+dotnet user-secrets set "Seed:CashierPassword" "<strong-password>" --project src\LightWeightPOS.Web
+```
+
+The web project's `UserSecretsId` is `lightweight-pos-borey-mart-2026`. In CI or containers, use environment variables instead (`Seed__AdminPassword`, `Seed__ManagerPassword`, `Seed__CashierPassword`, and `ConnectionStrings__DefaultConnection`). Identity requires 10+ characters with upper, lower, digit, non-alphanumeric and at least 4 distinct characters. Seeding fails with a clear message if a password is missing.
+
+To connect to a different SQL Server instance, override the connection string (user-secrets or environment variable):
+
+```powershell
+dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Server=.\SQLEXPRESS;Database=BoreyMartPos;Trusted_Connection=True;TrustServerCertificate=True;MultipleActiveResultSets=true" --project src\LightWeightPOS.Web
+```
+
+### Production notes
+
+- Keep `Database:MigrateOnStartup` and `Database:SeedOnStartup` `false` (the defaults in `appsettings.json`). Apply migrations with `dotnet ef database update` or an idempotent script (below). If you deliberately seed a production database once, set `Database:SeedOnStartup=true` and `Seed:Enabled=true` for that run, supply the passwords via environment variables, then turn both off.
+- Set `ASPNETCORE_ENVIRONMENT=Production`, terminate TLS at the app or a reverse proxy (forwarded headers), and rely on HSTS + HTTPS redirection (already enabled outside Development). Never put credentials in `appsettings*.json`.
+
+---
+
+## Database setup: SQL Server, migrations, seed data
+
+### 1. Restore the local EF tool
+
+```powershell
+dotnet tool restore
+dotnet ef --version      # 11.0.1
+```
+
+### 2. Create / update the database
+
+**Option A — let the Development host migrate and seed on start (default dev settings):**
+
+Setting `Database:MigrateOnStartup=true` and `Database:SeedOnStartup=true` (as in `appsettings.Development.json`) applies the migration and seeds on `dotnet run`. Supply seed passwords first.
+
+**Option B — apply the migration explicitly (recommended for non-dev or when startup flags are off):**
+
+```powershell
+# from the repository root; the startup project supplies the connection string
+$env:ASPNETCORE_ENVIRONMENT = "Development"
+$env:Database__MigrateOnStartup = "false"
+$env:Database__SeedOnStartup = "false"
+dotnet ef database update --project src\LightWeightPOS.Web --startup-project src\LightWeightPOS.Web
+```
+
+**Option C — generate an idempotent SQL script** for a DBA to review/run:
+
+```powershell
+New-Item -ItemType Directory -Force artifacts | Out-Null
+$env:ASPNETCORE_ENVIRONMENT = "Development"
+dotnet ef migrations script --idempotent --project src\LightWeightPOS.Web --startup-project src\LightWeightPOS.Web --output artifacts\boreymart-pos.sql
+```
+
+### What the initial migration creates
+
+`src/LightWeightPOS.Web/Infrastructure/Data/Migrations/20261226014606_InitialCreate.cs`:
+
+- The `dbo.ReceiptNumberSequence` SQL sequence (start 1, increment 1).
+- Identity tables: `AspNetUsers` (plus `FullName`, `IsActive`, `CreatedAtUtc`), `AspNetRoles`, `AspNetUserRoles`, `AspNetUserClaims`, `AspNetRoleClaims`, `AspNetUserLogins`, `AspNetUserTokens`.
+- `Categories`, `Products` (with `RowVersion rowversion`, unique indexes on `Sku` and `Barcode`, stock/reorder index), `StoreSettings`, `Sales` (unique `ReceiptNumber` and `CheckoutToken`, status/date indexes), `SaleItems`, `Payments` (unique `SaleId`, method/paid-at indexes), `StockAdjustments`.
+- Money columns as `decimal(18,2)` (rates `decimal(18,4)`); percentages `decimal(5,2)`; timestamps `datetime2`; string lengths enforced. Foreign keys use `Restrict` for history/audit tables and `Cascade` for sale-owned rows.
+
+To regenerate the migration after model changes:
+
+```powershell
+$env:ASPNETCORE_ENVIRONMENT = "Development"; $env:Database__MigrateOnStartup = "false"; $env:Database__SeedOnStartup = "false"
+dotnet ef migrations add <Name> --project src\LightWeightPOS.Web --startup-project src\LightWeightPOS.Web --output-dir Infrastructure\Data\Migrations
+```
+
+### Seeding details (`DbInitializer`)
+
+Runs only when `Database:SeedOnStartup=true` and `Seed:Enabled=true`. It is idempotent: roles and users are created if missing, settings are created once, and the catalog/sample sales exist only when there are no products yet.
+
+- **3 roles** and **3 users**: Administrator (`admin@boreymart.local`), Manager (`manager@boreymart.local`), Cashier (`cashier@boreymart.local`) with the display names above and the passwords you set in secrets.
+- **Default store settings**: "Borey Mart", Phnom Penh address and phone, receipt footer, prefix `BM`, 10% tax, 4,100 KHR/USD, 30% max manual discount, KHQR enabled with merchant `Borey Mart` / city `Phnom Penh` / MCC `5999` / Bakong account `boreymart@acleda` and example mobile/labels.
+- **Catalog**: 6 categories (Beverages, Snacks, Groceries, Household, Personal Care, Fresh) and 26 products with unique SKUs/barcodes (EAN-style `8850001000xxx`), USD prices/costs, taxability (fresh items are non-taxable), final on-hand stock and reorder thresholds. The final stock includes **3 low-stock items** (Sting Energy Drink 7 ≤ 10, Roasted Cashews 5 ≤ 6, Shampoo 6 ≤ 6) and **2 out-of-stock items** (Canned Sardines 0, Bath Soap 0).
+- **Sample sales history** (when `Seed:IncludeSampleSales=true`): deterministic (`Random(20261225)`), 4–9 sales per day plus 2 on weekends for each of the **previous 35 days, never today**, with 1–4 lines, 1–3 units per line, ~14% chance of a 5% manager discount, about 45% cash USD, 13% cash KHR, 28% KHQR (USD/KHR) and 14% card USD, and receipt numbers `BM-yyyyMMdd-000001…` dated in the past. Opening stock is computed as final stock + quantity sold, and a chained `StockAdjustment` is written for opening stock and every sale line, so the seeded on-hand quantities end exactly at the catalogue values (verified by the code and the smoke tests). Today's receipt sequence is untouched, so the first real sale today gets `…-000001`.
+- Everything is written in a few `SaveChanges` batches; if sample generation would drive stock negative the seed throws rather than persisting inconsistent data.
+
+**Resetting the dev database** (drops all data, then re-migrates/re-seeds on next run):
+
+```powershell
+$env:ASPNETCORE_ENVIRONMENT = "Development"; $env:Database__MigrateOnStartup = "false"; $env:Database__SeedOnStartup = "false"
+dotnet ef database drop --force --project src\LightWeightPOS.Web --startup-project src\LightWeightPOS.Web
+dotnet ef database update --project src\LightWeightPOS.Web --startup-project src\LightWeightPOS.Web
+```
+
+Then start the app with the Development profile (or set `Database__SeedOnStartup=true`) to seed the fresh database.
+
+---
+
+## Build, test and run
+
+```powershell
+# 0) If needed, put the .NET 11 SDK on PATH (user-local install)
+$env:PATH = "$env:USERPROFILE\.dotnet;$env:PATH"
+
+# 1) Restore packages and the local EF tool
+dotnet tool restore
+dotnet restore LightWeightPOS.sln
+
+# 2) Build (expect 0 warnings, 0 errors)
+dotnet build LightWeightPOS.sln
+
+# 3) Run the automated tests (expect 102 passed)
+dotnet test LightWeightPOS.sln --no-build
+
+# 4) One-time dev secrets for seeding (see Configuration)
+dotnet user-secrets set "Seed:AdminPassword"   "<strong-password>" --project src\LightWeightPOS.Web
+dotnet user-secrets set "Seed:ManagerPassword" "<strong-password>" --project src\LightWeightPOS.Web
+dotnet user-secrets set "Seed:CashierPassword" "<strong-password>" --project src\LightWeightPOS.Web
+
+# 5) Run with the Development profile (LocalDB + migrate + seed on startup)
+dotnet run --project src\LightWeightPOS.Web --launch-profile https
+# → https://localhost:7088  (http://localhost:5088 redirects to https)
+```
+
+If you only want to browse without a database, start the built host with startup migrate/seed disabled and a dummy connection string (pages/API that need the database will fail, but login/static assets render): set `Database__MigrateOnStartup=false`, `Database__SeedOnStartup=false`, `ASPNETCORE_ENVIRONMENT=Development`.
+
+**Sign in** with the seeded emails (`admin@boreymart.local`, `manager@boreymart.local`, `cashier@boreymart.local`) and the passwords you set. If you change a seed email in configuration, use that email.
+
+---
+
+## NuGet packages and why they are used
+
+### Web project (`src/LightWeightPOS.Web/LightWeightPOS.Web.csproj`)
+
+| Package | Version | Why |
+|---|---|---|
+| `Microsoft.AspNetCore.Identity.EntityFrameworkCore` | 11.0.1 | ASP.NET Core Identity stores (users, roles, claims, tokens) persisted through EF Core; gives password hashing (PBKDF2 via `PasswordHasher`), lockout, security stamps and role management without custom auth code. |
+| `Microsoft.EntityFrameworkCore.SqlServer` | 11.0.1 | SQL Server provider for EF Core: migrations, transactions, `rowversion` concurrency tokens, sequences and decimal mappings. |
+| `Microsoft.EntityFrameworkCore.Design` | 11.0.1 | Design-time only (`PrivateAssets=all`): required by `dotnet ef migrations` / `database update`; not shipped to runtime consumers. |
+| `QRCoder` | 1.10.0 | Renders the locally built KHQR payload into a PNG QR code in-process (pure .NET, no network, no native dependencies), satisfying the "no external APIs/assets" requirement. Used only by `QRCoderRenderer`. |
+
+Everything else (MVC, Razor, Identity core, antiforgery, configuration, logging, localization) is part of the shared `Microsoft.AspNetCore.App` framework reference from `Microsoft.NET.Sdk.Web` — no extra packages needed.
+
+### Test project (`tests/LightWeightPOS.Tests/LightWeightPOS.Tests.csproj`)
+
+| Package | Version | Why |
+|---|---|---|
+| `Microsoft.NET.Test.Sdk` | 18.13.0 | Test host and `dotnet test` integration (VSTest). |
+| `xunit` | 2.9.3 | Unit/integration test framework (`[Fact]`, `[Theory]`, assertions). |
+| `xunit.runner.visualstudio` | 3.1.5 | VSTest adapter so `dotnet test` and Visual Studio discover xUnit tests (`PrivateAssets=all`). |
+| `Microsoft.EntityFrameworkCore.InMemory` | 11.0.1 | Fast isolated database for service tests and the in-memory substitution inside the `WebApplicationFactory` smoke tests. |
+| `Microsoft.AspNetCore.Mvc.Testing` | 11.0.1 | `WebApplicationFactory<Program>` to boot the real app pipeline in-process (routing, Identity cookies, antiforgery, views, middleware) for end-to-end smoke tests without a SQL Server. |
+
+No JS build toolchain, no CSS framework, no client-side packages — the front end is plain HTML/CSS/JS served from `wwwroot`.
+
+---
+
+## Security notes
+
+- **Authentication**: ASP.NET Core Identity with cookie auth (`BoreyMart.Auth`, HttpOnly, SameSite=Lax, 8-hour sliding expiration). Login/logout are custom MVC actions (`AccountController`); no public registration endpoints exist. `Logout` requires authentication.
+- **Passwords**: minimum 10 chars, upper + lower + digit + non-alphanumeric, 4 unique chars; hashed by Identity's `PasswordHasher` (no custom crypto, no passwords in config). Seed passwords come from user-secrets/environment only.
+- **Lockout**: 5 failed attempts → 5-minute lockout per user, applied on password sign-in. Inactive users cannot sign in (and deactivation/role change refreshes the security stamp).
+- **Authorization**: role checks on every controller/action as per the permissions matrix (`Roles.Management = Administrator,Manager`), with server-side confirmation of discount permission on checkout. Sales history filters cashiers to their own `CashierId`.
+- **Antiforgery**: `AutoValidateAntiforgeryToken` added globally as an MVC filter; forms include the token; `checkout.js`/`app.js` send it as the `RequestVerificationToken` header for JSON POSTs. Cookie is HttpOnly + SameSite=Strict. API posts without a valid header token are rejected with `400`.
+- **Security headers** on every response (including errors and static files): `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: same-origin`, `Permissions-Policy` (camera/microphone/geolocation/payment/usb disabled), `Cross-Origin-Opener-Policy: same-origin`, and CSP `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`. No inline scripts; the only inline style allowance is for dynamic widths/colors in Razor views.
+- **HTTPS**: `UseHttpsRedirection` always; `UseHsts()` and the generic error page outside Development; developer exception page only in Development. Status-code pages re-execute to `/Home/StatusCode/{0}` for browsers (unknown URLs get a friendly 404 page) while API clients receive JSON.
+- **Error handling**: unexpected API exceptions become problem details without stack traces in production; validation errors are field-keyed; no sensitive data is placed in problem details.
+- **Concurrency & data integrity**: serializable checkout transaction, `rowversion` on `Product`, unique indexes on receipt number and checkout token, FK restrictions on history tables, explicit decimal precision, and server-side recomputation of all money.
+- **Secrets**: connection strings and seed passwords are supplied outside source control (user-secrets/environment); `.gitignore` excludes `appsettings.Local.json`, `.env`, certificates and log/DB files. Production keeps startup seeding/migration off by default.
+- **XSS**: Razor HTML-encodes output by default; JS builds DOM elements with `textContent`/attributes rather than injecting HTML from server strings (see `checkout.js`), and the CSP blocks inline scripts. Card/QR/bill inputs are length-limited and pattern-validated.
+- **KHQR safety**: the QR payload is generated locally and the amount is rebuilt from the database on completion; the UI clearly states the QR is a payment request valid for five minutes and that the cashier must confirm the customer's payment in their banking app before completing the sale.
+
+---
+
+## Test suite
+
+`tests/LightWeightPOS.Tests` contains **102 tests** (all passing):
+
+| File | Coverage |
+|---|---|
+| `PricingEngineTests.cs` | Taxable/non-taxable mix, discount before tax, away-from-zero rounding, full discount, unit-price rounding before line extension, empty cart; `Money` USD/KHR conversions and rounding helpers. |
+| `KhqrPayloadBuilderTests.cs` | CRC-16/CCITT-FALSE check value (`"123456789"` → `0x29B1`) and self-consistency, root TLV structure (tags 00/01/29/52/53/54/58/59/60/62/99/63), nested Bakong account, additional data and timestamps, CRC coverage, USD vs KHR formatting, optional field omission, ASCII sanitisation/clipping, invalid input guards. |
+| `TimeZoneHelperTests.cs` | Local↔UTC conversion, inclusive local date range → half-open UTC bounds, fallback to UTC for unknown/blank IDs, `Asia/Phnom_Penh` resolution on this runtime, offset formatting. |
+| `StoreSettingsServiceTests.cs` | Validation of every field, boundary values, normalisation (prefix, Bakong account, trimming), default settings creation, invalid updates not persisting, disabling KHQR. |
+| `CheckoutServiceTests.cs` | Server-side repricing, discounts by role/cap, stock/validation errors, quotes never mutating data, KHQR preview (USD/KHR, bill numbers, expiry, invalid currency/bill, disabled configuration), cash USD/KHR change and rounding, invalid tenders leaving no rows, idempotent retry (same sale, single receipt number and stock movement), token conflict across cashiers, completion stock failure, manual card reference rules, configured gateway approval/decline, card USD-only, KHQR completion with and without bill number, disabled KHQR, unknown payment method. |
+| `ReportServiceTests.cs` | Dashboard today/month KPIs, 14-day and 12-month series, top items ordering, payment mix incl. cash currency split, stock alert counts, range totals and every daily row including zero days, empty periods, invalid bounds, 366-day span, store-time-zone grouping across day boundaries (UTC vs `Asia/Phnom_Penh`). |
+| `WebAppSmokeTests.cs` | Boots the real `Program` pipeline with `WebApplicationFactory`, substituting only the EF provider (InMemory), transaction coordinator (no-op) and receipt number generator (fake). Runs the real startup `DbInitializer` and asserts: anonymous page redirects and API 401 `application/problem+json`, security headers, login page and 404 page rendering, seeded 6 categories / 26 products / 3 users / settings / 100+ sample sales with consistent totals and stock, cashier sign-in, POS page configuration attributes, catalog API, quote math, cashier discount rejection, cash completion with change, idempotent retry with a single stock deduction, sales history/details, management-page denials, logout invalidation, antiforgery requirement on JSON POSTs, 422 problem details with field keys, manager reports/inventory access vs users denial, admin settings/users access, and lockout after five failed passwords. |
+
+`TestFakes.cs` provides the fixed clock (`FixedTimeProvider`), `FixedReceiptNumberGenerator`, `NoOpTransactionCoordinator`, `FakeQrCodeRenderer` and `FakeCardPaymentGateway`; tests use xUnit's `Assert` exclusively and do not touch a real database or network.
+
+---
+
+## Manual verification checklist
+
+Run through this after starting the app against SQL Server (Development profile with migrate + seed on).
+
+### A. Startup, database and seed
+
+- [ ] `dotnet build LightWeightPOS.sln` → 0 warnings, 0 errors.
+- [ ] `dotnet test LightWeightPOS.sln --no-build` → 102 passed.
+- [ ] First `dotnet run` with Development profile and seed secrets completes without errors; logs mention migrations applied and seeded categories/products/sales/users.
+- [ ] In SSMS/`sqlcmd`: `BoreyMartPos` database exists with `dbo.ReceiptNumberSequence`, `AspNetUsers`, `Products` (26 rows), `Categories` (6), `Sales` (seeded history, none dated today local), `StockAdjustments`, `Payments`, `StoreSettings`.
+- [ ] `SELECT NEXT VALUE FOR dbo.ReceiptNumberSequence` returns 1 before the first live sale (seeded sales did not consume the sequence).
+- [ ] Restarting the app does not duplicate roles/users/products/sales (seed is idempotent).
+
+### B. Authentication and roles
+
+- [ ] `GET /` while signed out redirects to `/Account/Login`; `GET /api/catalog` returns `401` with `application/problem+json`.
+- [ ] Sign in as cashier → lands on `/Checkout`; as manager/admin → lands on `/Reports`.
+- [ ] Wrong password 5 times locks the account for 5 minutes; even the correct password is refused with the lockout message until it expires.
+- [ ] Sign out (POST) returns to login and the session cookie no longer works. `GET /Account/Login` after sign-in redirects to the home page.
+- [ ] Cashier: nav shows Checkout, Products (read-only), Inventory (browsable), Sales (own only); visiting `/Reports`, `/Settings`, `/Users`, `/Inventory/Adjust/{id}` shows Access Denied.
+- [ ] Manager: can open Reports, Inventory, Products edit/create, Categories, Sales (all); `/Settings` and `/Users` are denied.
+- [ ] Administrator: can open everything including Settings and Users.
+- [ ] Response headers on any page include CSP, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`, COOP.
+
+### C. Products, categories and inventory
+
+- [ ] `/Products` lists active products with search and low/out-of-stock indicators; cashier sees no cost column/edit actions.
+- [ ] Create a product (name, SKU, barcode, category, price, cost, tax flag, opening stock, reorder threshold) → appears in the list and on the POS catalogue; duplicate SKU/barcode and invalid values are rejected with field errors.
+- [ ] Edit a product's price/name → POS quote reflects the new price on the next cart change; historical sale details still show the old snapshot.
+- [ ] Deactivate a product → it disappears from the POS catalogue and cannot be sold (API returns `422`), but remains visible in history/filters as designed.
+- [ ] `/Inventory` lists all products with stock, threshold, status; `Low stock only` filter shows the 3 low + 2 out-of-stock seed items; search works.
+- [ ] Adjust stock (add a positive and a negative adjustment with a reason/note) → stock updates, the adjustment appears in history/recent movements with user and timestamp, and negative stock is prevented or flagged per UI validation.
+- [ ] Deactivate/reactivate a category on `/Categories`; validation prevents duplicate or blank names.
+
+### D. Checkout — catalog, cart and pricing
+
+- [ ] On `/Checkout`, type in search (name/SKU/barcode) → results filter with debounce; pressing Enter with an exact barcode/SKU or scanning adds the item to the cart once.
+- [ ] Add several items, change quantities with +/− and the numeric input, remove a line; totals update after each change and match hand calculation: taxable lines taxed at 10%, non-taxable seed items (Farm Eggs, Ripe Bananas) untaxed, USD and KHR totals consistent at 4,100 KHR/USD.
+- [ ] Adding a quantity beyond stock is blocked/limited (stock cap message) and the server also rejects over-stock quotes (`422`).
+- [ ] As a manager, apply a discount (e.g. 10%) → discount is computed on subtotal, tax on the discounted taxable base, totals update; values over `MaxManualDiscountPercent` (30%) are rejected; as a cashier the discount field is unavailable and a forced API call is rejected.
+- [ ] Editing the cart after a quote invalidates stale totals (the Complete button is disabled until the fresh quote arrives — "Waiting for the cart total").
+- [ ] Clear cart returns the empty state with no stale totals.
+
+### E. Checkout — payments and completion
+
+- [ ] **Cash USD**: total 1.65; tender 5.00 → change 3.35 shown; complete → success dialog with receipt number, totals and change; receipt is printable. Tender below total is rejected.
+- [ ] **Cash KHR**: switch to KHR; total shown in whole riel; quick-tender buttons/rounding produce change in riel with USD equivalent; completing records the KHR amounts and change.
+- [ ] **KHQR**: choose KHQR + USD (and again with KHR) → Generate shows a QR dialog with locally rendered image, amount, bill number and countdown; verify the payload text starts with `000201010212` and contains `5303840`/`5303116`, `5802KH`, the bill number and a valid CRC (tag `6304`). Wait >5 minutes → QR expires and must be regenerated; changing cart/discount/currency invalidates the old QR. Confirm payment → complete → receipt/payment details show KHQR method, bill number and payload. Disabling KHQR in Settings removes the option.
+- [ ] **Card**: default manual mode asks for the terminal reference (2–64 chars); missing/short/too-long reference is rejected; completing stores the reference and prints it on the receipt; changing Settings/method after entering data resets appropriately.
+- [ ] After a completed sale: stock decreases exactly once, a `StockAdjustment` row "Sale {receipt}" exists, a `Payment` row exists, and the sale appears in Sales (cashier sees own, manager sees all).
+- [ ] Simulate a retry: submit the same `checkoutToken` again (browser back/retry or repeated API call) → the same sale/receipt number is returned, with no extra stock movement or receipt number consumed.
+- [ ] Simulate a competing sale of more than on-hand stock in two sessions → one succeeds and the other fails with a stock/concurrency message; nothing is partially persisted; stock never goes negative.
+- [ ] **Print receipt**: the success dialog and `/Sales/Details/{id}` print layout hide navigation/buttons and show store header, receipt number, date/time (store time zone), cashier, line items with quantity × unit price and line totals, subtotal, discount, tax, total USD and KHR, payment details, change and footer.
+- [ ] "New sale" resets the cart, payment choice and token for the next customer.
+
+### F. Sales history
+
+- [ ] `/Sales` lists newest first with pagination; search by receipt number or cashier; filter by date range and payment method; cashier results exclude other cashiers' sales even when manipulating query parameters (server-side filter).
+- [ ] `/Sales/Details/{id}` shows items, totals, payment information and print button; cashier cannot open another cashier's sale (denied/not found).
+- [ ] `/Sales/Details/{nonexistent}` returns the friendly 404 page.
+
+### G. Reports
+
+- [ ] `/Reports` dashboard: today's total/transactions, month totals, 14-day chart/table and 12-month chart include the new sale; top 10 items by quantity/gross; payment mix counts and USD/KHR cash split; low/out-of-stock counts match Inventory.
+- [ ] `/Reports/Range?from=…&to=…`: validate default range, a single day, a custom range; totals equal sum of daily rows; gross − discounts = net; net + tax = collected; average = collected / transactions; top items and payment mix respect the range; invalid ranges (start after end, >366 days, garbage) show validation errors or defaults as designed.
+- [ ] Sales made near local midnight are grouped by the store time zone (`Asia/Phnom_Penh`), not UTC. (Automated tests cover UTC vs +7 boundary.)
+- [ ] Cashier cannot open `/Reports` or `/Reports/Range`.
+
+### H. Settings and users
+
+- [ ] `/Settings` loads current values; invalid values (blank store name, tax > 100, exchange rate ≤ 0, missing Bakong account while KHQR enabled, bad MCC) are rejected with messages and nothing is saved.
+- [ ] Valid change of tax rate/exchange rate/discount cap/receipt prefix takes effect on the next quote and sale; receipt numbers use the normalised prefix; a new QR uses the new KHQR merchant details.
+- [ ] Disabling KHQR and completing a cash sale works; POS no longer offers KHQR.
+- [ ] `/Users` lists users with role and active state; create a new user (strong password enforcement shown), duplicate email rejected; edit name/role/active state; the last administrator cannot be deactivated/locked out (per controller safeguards); deactivating a user or changing role forces re-login within 2 minutes; deactivated users cannot sign in.
+- [ ] `/Account/AccessDenied` and unknown URLs render friendly pages; `/Home/Error` renders for production-style failures.
+
+### I. Responsive/accessibility sanity
+
+- [ ] Desktop (≥1280 px), tablet (~768 px) and mobile (~390 px): sidebar collapses to an accessible toggle, checkout catalog/cart stack, payment/QR dialogs fit and trap focus, ESC closes dialogs, labels/`aria-*` attributes present, keyboard-only operation of search → add → payment → complete works.
+- [ ] No network requests go to external hosts (DevTools Network tab); fonts are system fonts; icons come from the inline SVG sprite; favicon and CSS/JS are local.
+
+---
+
+## Integration assumptions and future work
+
+- **KHQR / Bakong**: The app generates EMVCo-style dynamic KHQR payloads with CRC-16/CCITT-FALSE and Bakong account tag `29`. It assumes the merchant's Bakong account ID (e.g. `name@bank`), merchant name/city, MCC, optional mobile/store/terminal labels are configured in Settings. **Payment confirmation is manual**; there is no Bakong Open API call, no webhook and no automatic transaction verification. Verifying payment status would require a Bakong/partner API client and credentials, plus a background check keyed by bill number. Amount formatting follows common KHQR conventions (USD two decimals, KHR whole riel); validate against your acquirer's exact spec before going live, and treat the QR preview as a request only.
+- **Card payments**: The default is `ManualCardTerminalGateway` (`IsConfigured = false`) — cashiers key the approval code from a standalone terminal, and the code is stored as a reference. To integrate a real terminal/acquirer, implement `ICardPaymentGateway.AuthorizeAsync`, register it in `Program.cs` (replacing the manual registration), and map declines to `CardAuthorizationResult(false, …, message)`. No card numbers are collected or stored. Card payments are USD-only in this build.
+- **Receipt printing**: Printing uses the browser's print dialog via `window.print()` and print-specific CSS (58/80 mm-friendly). A dedicated ESC/POS or network printer integration is out of scope.
+- **Barcode scanner**: scanners are assumed to act as keyboard wedges (fast keystrokes + Enter) into the product search box, which adds an exact barcode/SKU match to the cart.
+- **Tax**: one global rate applied to taxable products; prices are tax-exclusive. Multiple tax classes, tax-inclusive pricing or per-line overrides are not implemented.
+- **Discounts**: order-level percentage only (no per-line discounts, coupons, loyalty or fixed-amount discounts). Manual discounts are capped by `MaxManualDiscountPercent` for Manager/Administrator; cashiers cannot discount.
+- **Inventory**: stock is single-location on-hand quantity. No purchase orders, suppliers, goods-receiving workflow, stocktakes or returns/refunds; corrections are audited manual adjustments. Sales are never edited; the schema supports a `SaleStatus.Voided` value but no void/refund UI is included.
+- **Exchange rate**: a single admin-configured KHR-per-USD rate (4 decimal places); totals in KHR are informational and derived at quote/completion time. The rate used is stored on each sale/payment.
+- **Time zone**: business dates, reports, receipt date stamps and dashboard "today" use `Store:TimeZoneId` (default `Asia/Phnom_Penh`). The host must be able to resolve that ID (IANA IDs work on Windows with ICU, which .NET 11 ships).
+- **Users**: administrators create accounts and set initial passwords (no email invites, password reset emails or self-service reset; no two-factor authentication enabled by default). Lockout and security stamps are enabled.
+- **Deployment**: assumes a single web instance or a shared SQL Server; `rowversion` + serializable transactions protect stock across instances. Antiforgery cookies are `SameSite=Strict` and auth cookies `SameSite=Lax`; if hosting behind a reverse proxy on a different site, configure forwarded headers/data protection key persistence and HTTPS termination accordingly. No background job scheduler is needed; startup migration/seeding are opt-in flags.
+- **Reporting scale**: reports for a date range load the window's completed sales and items into memory and aggregate with LINQ. This is fast for a neighborhood mart's volumes; very large ranges (up to 366 days) on high-volume stores could be moved to SQL-side aggregation views later.
+- **Localization / UI**: English UI, invariant numeric parsing (`.` decimal separator), system font stack, light theme with warm paper + forest green + papaya accent. Khmer localization of labels/receipts could be added later.
+- **Voided sales**: excluded from all reports if created directly in data; there is no UI to void a completed sale.
+
+---
+
+## Verification notes for this workspace
+
+Performed here (Windows, .NET SDK 11.0.101, Node available, **no SQL Server/LocalDB/Docker installed**):
+
+- `dotnet build LightWeightPOS.sln` → succeeded, **0 warnings, 0 errors**.
+- `dotnet test LightWeightPOS.sln --no-build` → **102 passed, 0 failed** (unit tests + 4 `WebApplicationFactory` integration smoke tests that run the real startup seeding, Identity login/logout, lockout, antiforgery, checkout quote/complete/retry, stock deduction, sales views, reports and role restrictions against an in-memory EF provider).
+- `dotnet ef migrations add InitialCreate` (dotnet-ef 11.0.1 restored from the local manifest) produced `20261226014606_InitialCreate.cs`; reviewed for the SQL sequence, `rowversion`, unique `CheckoutToken`/`ReceiptNumber` indexes, decimal precision and FK delete behaviour.
+- `node --check` passed for `wwwroot/js/app.js` and `wwwroot/js/checkout.js`.
+- The real built host (`LightWeightPOS.Web.dll`) was started with Kestrel on `http://127.0.0.1:5099` with migrate/seed disabled to probe routing/views without a database: `/Account/Login` returned `200` with the rendered login form and antiforgery token, CSS/JS/favicon returned `200`, anonymous `/` redirected to `/Account/Login`, anonymous `/api/catalog` returned `401 application/problem+json`, and the security headers/CSP were present.
+
+Not performed here (no SQL Server instance available in the sandbox, and no administrator rights to install LocalDB/Docker):
+
+- Applying the migration to a real SQL Server, running the seeded startup against SQL Server, and clicking through the checkout/report UI in a live browser with the real database. Follow the [Manual verification checklist](#manual-verification-checklist) after `dotnet ef database update` / first `dotnet run` on a machine with SQL Server.
+
+Issues found and fixed during verification (for reference): Razor views were relocated from `Web/Views` to `Views` so compiled view identifiers match MVC's lookup; API 401/403 responses now write `application/problem+json`; the custom status-code page now binds the code from the `{id}` route value; `AccountController.Logout` now actually requires authentication (the class-level `[AllowAnonymous]` had overridden its `[Authorize]`); the checkout JS discards stale in-flight KHQR previews when the cart/currency changes; and `PricingEngine` now rounds the unit price before extending line totals.

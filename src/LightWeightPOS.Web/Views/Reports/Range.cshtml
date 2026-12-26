@@ -1,0 +1,170 @@
+@model ReportsRangeViewModel
+@{
+    ViewData["Title"] = "Date-range report";
+    var report = Model.Report;
+    var fromValue = Model.From.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+    var toValue = Model.To.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+    if (report is not null)
+    {
+        ViewData["ReportPeriod"] = $"{report.FromLabel} – {report.ToLabel}";
+    }
+}
+
+<div class="page-head">
+    <div>
+        <a class="back-link" asp-action="Index">
+            @await Html.PartialAsync("_Icon", "arrow-left")
+            <span>Dashboard</span>
+        </a>
+        <h1>Date-range report</h1>
+        <p class="page-subtitle">Choose any window up to 366 days. Dates follow the store's local time zone; totals only include completed sales.</p>
+    </div>
+</div>
+
+<section class="card filter-card" aria-label="Choose report dates">
+    <form asp-controller="Reports" asp-action="Range" method="get" class="filter-bar filter-bar-range">
+        <div class="field">
+            <label for="report-from">From date</label>
+            <input id="report-from" type="date" name="from" value="@fromValue" class="form-control" required />
+        </div>
+        <div class="field">
+            <label for="report-to">To date</label>
+            <input id="report-to" type="date" name="to" value="@toValue" class="form-control" required />
+        </div>
+        <div class="filter-actions">
+            <button type="submit" class="btn btn-primary">
+                @await Html.PartialAsync("_Icon", "chart")
+                <span>Run report</span>
+            </button>
+            <a class="btn btn-ghost" asp-action="Index">Dashboard</a>
+        </div>
+        <p class="filter-note">Maximum range: 366 days. Both dates are included.</p>
+    </form>
+</section>
+
+@if (!string.IsNullOrWhiteSpace(Model.Error))
+{
+    <div class="alert alert-danger" role="alert">
+        @await Html.PartialAsync("_Icon", "alert-circle")
+        <span class="alert-text">@Model.Error</span>
+    </div>
+}
+
+@if (report is not null)
+{
+    <div class="report-banner">
+        <div>
+            <p class="eyebrow">Report window</p>
+            <strong>@report.FromLabel – @report.ToLabel</strong>
+        </div>
+        <div class="report-banner-meta">
+            <span>@report.Transactions @(report.Transactions == 1 ? "sale" : "sales")</span>
+            <span>Average sale @Display.Usd(report.AverageSaleUsd)</span>
+            <a asp-controller="Inventory" asp-action="Index" asp-route-lowStock="true">Stock alerts: @report.LowStockCount low · @report.OutOfStockCount out</a>
+        </div>
+    </div>
+
+    @if (report.Transactions == 0)
+    {
+        <div class="alert alert-info" role="status">
+            @await Html.PartialAsync("_Icon", "info")
+            <span class="alert-text">No completed sales fall inside this date range, so every total below is zero.</span>
+        </div>
+    }
+
+    <div class="kpi-grid kpi-grid-4">
+        <section class="card kpi-card kpi-card-accent" aria-label="Total collected in range">
+            <div class="kpi-top">
+                <span class="kpi-icon kpi-icon-orange">@await Html.PartialAsync("_Icon", "cash")</span>
+                <span class="kpi-label">Total collected</span>
+            </div>
+            <strong class="kpi-value">@Display.Usd(report.TotalCollectedUsd)</strong>
+            <span class="kpi-note">@report.Transactions @(report.Transactions == 1 ? "sale" : "sales") in range</span>
+            <span class="kpi-subnote">Average sale @Display.Usd(report.AverageSaleUsd)</span>
+        </section>
+
+        <section class="card kpi-card" aria-label="Gross sales in range">
+            <div class="kpi-top">
+                <span class="kpi-icon kpi-icon-green">@await Html.PartialAsync("_Icon", "tag")</span>
+                <span class="kpi-label">Gross sales</span>
+            </div>
+            <strong class="kpi-value">@Display.Usd(report.GrossSalesUsd)</strong>
+            <span class="kpi-note">Item sales before discounts</span>
+            <span class="kpi-subnote">Excludes tax</span>
+        </section>
+
+        <section class="card kpi-card" aria-label="Discounts in range">
+            <div class="kpi-top">
+                <span class="kpi-icon kpi-icon-amber">@await Html.PartialAsync("_Icon", "wallet")</span>
+                <span class="kpi-label">Discounts given</span>
+            </div>
+            <strong class="kpi-value">@Display.Usd(report.DiscountsUsd)</strong>
+            <span class="kpi-note">Net sales @Display.Usd(report.NetSalesUsd)</span>
+            <span class="kpi-subnote">Gross sales minus discounts</span>
+        </section>
+
+        <section class="card kpi-card" aria-label="Tax collected in range">
+            <div class="kpi-top">
+                <span class="kpi-icon kpi-icon-blue">@await Html.PartialAsync("_Icon", "receipt")</span>
+                <span class="kpi-label">Tax collected</span>
+            </div>
+            <strong class="kpi-value">@Display.Usd(report.TaxUsd)</strong>
+            <span class="kpi-note">On taxable items</span>
+            <span class="kpi-subnote">Net sales + tax = total collected</span>
+        </section>
+    </div>
+
+    <section class="card table-card" aria-labelledby="daily-breakdown-heading">
+        <div class="card-head">
+            <div>
+                <h2 id="daily-breakdown-heading">Daily breakdown</h2>
+                <p class="card-subtitle">Every local date in the range, including days with no sales. Totals reconcile to the summary above.</p>
+            </div>
+        </div>
+        <div class="table-wrap table-scroll-tall">
+            <table class="data-table data-table-compact">
+                <thead>
+                    <tr>
+                        <th scope="col">Date</th>
+                        <th scope="col" class="num">Sales</th>
+                        <th scope="col" class="num">Gross sales</th>
+                        <th scope="col" class="num">Discounts</th>
+                        <th scope="col" class="num">Net sales</th>
+                        <th scope="col" class="num">Tax</th>
+                        <th scope="col" class="num">Total collected</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var row in report.DailyRows)
+                    {
+                        <tr class="@(row.Transactions == 0 ? "row-quiet" : string.Empty)">
+                            <td class="nowrap"><span class="day-pill">@row.DayName</span> @row.DateLabel</td>
+                            <td class="num">@row.Transactions</td>
+                            <td class="num">@Display.Usd(row.GrossSalesUsd)</td>
+                            <td class="num">@(row.DiscountsUsd > 0m ? "−" + Display.Usd(row.DiscountsUsd) : Display.Usd(0m))</td>
+                            <td class="num">@Display.Usd(row.NetSalesUsd)</td>
+                            <td class="num">@Display.Usd(row.TaxUsd)</td>
+                            <td class="num"><strong>@Display.Usd(row.TotalCollectedUsd)</strong></td>
+                        </tr>
+                    }
+                </tbody>
+                <tfoot>
+                    <tr>
+                        <th scope="row">Range total</th>
+                        <td class="num">@report.Transactions</td>
+                        <td class="num">@Display.Usd(report.GrossSalesUsd)</td>
+                        <td class="num">@(report.DiscountsUsd > 0m ? "−" + Display.Usd(report.DiscountsUsd) : Display.Usd(0m))</td>
+                        <td class="num">@Display.Usd(report.NetSalesUsd)</td>
+                        <td class="num">@Display.Usd(report.TaxUsd)</td>
+                        <td class="num">@Display.Usd(report.TotalCollectedUsd)</td>
+                    </tr>
+                </tfoot>
+            </table>
+        </div>
+    </section>
+
+    <div class="report-grid-2">
+        <partial name="_TopItems" model="report.TopItems" />
+        <partial name="_PaymentMix" model="report.PaymentMix" />
+    </div>
+}

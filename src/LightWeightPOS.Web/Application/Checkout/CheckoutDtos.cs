@@ -26,7 +26,7 @@ public class CheckoutQuoteRequest
 
 public sealed class QrPreviewRequest : CheckoutQuoteRequest
 {
-    public CurrencyCode Currency { get; set; } = CurrencyCode.Usd;
+    public CurrencyCode Currency { get; set; } = CurrencyCode.Khr;
 
     [StringLength(25, ErrorMessage = "QR bill number must be 25 characters or fewer.")]
     public string? BillNumber { get; set; }
@@ -37,7 +37,7 @@ public sealed class PaymentRequest
     [Required]
     public PaymentMethod Method { get; set; }
 
-    public CurrencyCode Currency { get; set; } = CurrencyCode.Usd;
+    public CurrencyCode Currency { get; set; } = CurrencyCode.Khr;
 
     public decimal? TenderedAmount { get; set; }
 
@@ -62,20 +62,25 @@ public sealed record CheckoutQuoteItem(
     string Name,
     string Sku,
     bool IsTaxable,
+    decimal UnitPriceKhr,
     decimal UnitPriceUsd,
     int Quantity,
     int StockQuantity,
+    decimal LineTotalKhr,
     decimal LineTotalUsd);
 
 public sealed record CheckoutQuote(
     IReadOnlyList<CheckoutQuoteItem> Items,
+    decimal SubtotalKhr,
     decimal SubtotalUsd,
     decimal DiscountPercent,
+    decimal DiscountTotalKhr,
     decimal DiscountTotalUsd,
     decimal TaxRatePercent,
+    decimal TaxTotalKhr,
     decimal TaxTotalUsd,
-    decimal TotalUsd,
     decimal TotalKhr,
+    decimal TotalUsd,
     decimal ExchangeRateKhrPerUsd);
 
 public sealed record QrPreviewResponse(
@@ -93,19 +98,25 @@ public sealed record CompletedPaymentInfo(
     string Provider,
     string Reference,
     string? QrPayload,
+    decimal AmountKhr,
     decimal AmountUsd,
     decimal AmountTendered,
     decimal ChangeAmount,
+    decimal ChangeAmountKhr,
     decimal ChangeAmountUsd);
 
 public sealed record CompletedSaleResponse(
     long SaleId,
     string ReceiptNumber,
     DateTime CreatedAtUtc,
-    decimal TotalUsd,
-    decimal TotalKhr,
+    decimal SubtotalKhr,
+    decimal SubtotalUsd,
+    decimal DiscountTotalKhr,
     decimal DiscountTotalUsd,
+    decimal TaxTotalKhr,
     decimal TaxTotalUsd,
+    decimal TotalKhr,
+    decimal TotalUsd,
     CompletedPaymentInfo Payment);
 
 public sealed class CheckoutValidationException : Exception

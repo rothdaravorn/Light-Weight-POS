@@ -36,8 +36,8 @@ public sealed record InventoryRow(
     string CategoryName,
     int StockQuantity,
     int ReorderThreshold,
-    decimal UnitPriceUsd,
-    decimal CostPriceUsd,
+    decimal UnitPriceKhr,
+    decimal CostPriceKhr,
     bool IsActive,
     string StockStatus);
 
@@ -60,7 +60,7 @@ public sealed record InventoryOverview(
     int ActiveProductCount,
     int LowStockCount,
     int OutOfStockCount,
-    decimal InventoryValueAtCostUsd,
+    decimal InventoryValueAtCostKhr,
     IReadOnlyList<AdjustmentRow> RecentAdjustments);
 
 public sealed record ProductStockInfo(int ProductId, string Name, string Sku, int StockQuantity, int ReorderThreshold, bool IsActive);

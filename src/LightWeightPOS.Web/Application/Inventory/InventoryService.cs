@@ -125,7 +125,7 @@ public sealed class InventoryService
             activeProductCount,
             lowStockCount,
             outOfStockCount,
-            Money.RoundUsd(inventoryValue),
+            Money.RoundKhr(inventoryValue),
             recentAdjustments);
     }
 

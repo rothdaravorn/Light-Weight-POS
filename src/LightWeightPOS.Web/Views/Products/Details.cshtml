@@ -3,7 +3,7 @@
     ViewData["Title"] = Model.Name;
     var isManagement = User.IsInRole(Roles.Administrator) || User.IsInRole(Roles.Manager);
     var stockStatus = CatalogService.StockStatus(Model.StockQuantity, Model.ReorderThreshold);
-    var margin = Model.UnitPriceUsd > 0m ? Math.Round((Model.UnitPriceUsd - Model.CostPriceUsd) * 100m / Model.UnitPriceUsd, 1) : 0m;
+    var margin = Model.UnitPriceKhr > 0m ? Math.Round((Model.UnitPriceKhr - Model.CostPriceKhr) * 100m / Model.UnitPriceKhr, 1) : 0m;
     var returnUrl = $"{Context.Request.Path}{Context.Request.QueryString}";
 }
 
@@ -65,8 +65,8 @@ else if (!Model.CategoryIsActive)
             <span class="badge @(Model.IsTaxable ? "badge-tax" : "badge-neutral")">@(Model.IsTaxable ? "Taxable" : "Tax exempt")</span>
         </div>
         <div class="price-display">
-            <strong>@Display.Usd(Model.UnitPriceUsd)</strong>
-            <span>per unit, before tax</span>
+            <strong>@Display.Khr(Model.UnitPriceKhr)</strong>
+            <span>per unit, before tax · ≈ @Display.Usd(Model.UnitPriceUsd)</span>
         </div>
         <p class="detail-note">
             @if (Model.IsTaxable)
@@ -77,7 +77,7 @@ else if (!Model.CategoryIsActive)
             {
                 <span>This product is exempt from store tax.</span>
             }
-            Riel totals are calculated from the store's configured exchange rate at checkout.
+            The USD equivalent is calculated from the store's configured exchange rate at checkout.
         </p>
     </section>
 
@@ -114,7 +114,7 @@ else if (!Model.CategoryIsActive)
             <div class="stat-pair">
                 <div>
                     <span class="stat-label">Unit cost</span>
-                    <strong class="stat-value">@Display.Usd(Model.CostPriceUsd)</strong>
+                    <strong class="stat-value">@Display.Khr(Model.CostPriceKhr)</strong>
                 </div>
                 <div>
                     <span class="stat-label">Gross margin</span>

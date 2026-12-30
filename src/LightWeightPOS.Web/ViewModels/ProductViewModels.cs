@@ -37,13 +37,13 @@ public sealed class ProductFormViewModel
     [Display(Name = "Category")]
     public int CategoryId { get; set; }
 
-    [Range(typeof(decimal), "0.01", "1000000", ErrorMessage = "Enter a unit price greater than 0.")]
-    [Display(Name = "Unit price (USD)")]
-    public decimal UnitPriceUsd { get; set; }
+    [Range(typeof(decimal), "1", "1000000000", ErrorMessage = "Enter a unit price greater than 0.")]
+    [Display(Name = "Unit price (KHR)")]
+    public decimal UnitPriceKhr { get; set; }
 
-    [Range(typeof(decimal), "0", "1000000", ErrorMessage = "Enter a cost of 0 or more.")]
-    [Display(Name = "Cost price (USD)")]
-    public decimal CostPriceUsd { get; set; }
+    [Range(typeof(decimal), "0", "1000000000", ErrorMessage = "Enter a cost of 0 or more.")]
+    [Display(Name = "Cost price (KHR)")]
+    public decimal CostPriceKhr { get; set; }
 
     [Display(Name = "Charge store tax on this product")]
     public bool IsTaxable { get; set; } = true;

@@ -19,10 +19,12 @@ public sealed class SaleItem
     public string Barcode { get; set; } = string.Empty;
 
     public int Quantity { get; set; }
-    public decimal UnitPriceUsd { get; set; }
 
-    /// <summary>Quantity x UnitPriceUsd. Order-level discount and tax are stored on the Sale.</summary>
-    public decimal LineTotalUsd { get; set; }
+    /// <summary>Base-currency unit price at sale time, in KHR.</summary>
+    public decimal UnitPriceKhr { get; set; }
+
+    /// <summary>Quantity x UnitPriceKhr in KHR. Order-level discount and tax are stored on the Sale.</summary>
+    public decimal LineTotalKhr { get; set; }
 
     public bool IsTaxable { get; set; }
 }

@@ -68,7 +68,8 @@ public sealed class SalesService
         }
 
         var totalCount = await query.CountAsync(cancellationToken);
-        var totalMatchingUsd = await query.Select(s => (decimal?)s.TotalUsd).SumAsync(cancellationToken) ?? 0m;
+        var totalMatchingKhr = Money.RoundKhr(await query.Select(s => (decimal?)s.TotalKhr).SumAsync(cancellationToken) ?? 0m);
+        var totalMatchingUsd = Money.RoundUsd(await query.Select(s => (decimal?)s.TotalUsd).SumAsync(cancellationToken) ?? 0m);
 
         var pageSize = Math.Clamp(filter.PageSize, 1, 50);
         var totalPages = totalCount == 0 ? 1 : (int)Math.Ceiling(totalCount / (double)pageSize);
@@ -88,8 +89,8 @@ public sealed class SalesService
                 ItemCount = s.Items.Count,
                 PaymentMethod = s.Payment!.Method,
                 PaymentCurrency = s.Payment.Currency,
-                s.TotalUsd,
-                s.TotalKhr
+                s.TotalKhr,
+                s.TotalUsd
             })
             .ToListAsync(cancellationToken);
 
@@ -102,12 +103,13 @@ public sealed class SalesService
             s.ItemCount,
             s.PaymentMethod,
             s.PaymentCurrency,
-            s.TotalUsd,
-            s.TotalKhr)).ToList();
+            s.TotalKhr,
+            s.TotalUsd)).ToList();
 
         return new SalesIndexData
         {
             Sales = new PagedResult<SaleListItem>(items, page, pageSize, totalCount),
+            TotalMatchingKhr = totalMatchingKhr,
             TotalMatchingUsd = totalMatchingUsd,
             TotalMatchingCount = totalCount
         };
@@ -157,15 +159,18 @@ public sealed class SalesService
             ReceiptFooter = settings.ReceiptFooter,
             Items = sale.Items
                 .OrderBy(i => i.Id)
-                .Select(i => new ReceiptItemData(i.ProductName, i.Sku, i.Quantity, i.UnitPriceUsd, i.LineTotalUsd, i.IsTaxable))
+                .Select(i => new ReceiptItemData(i.ProductName, i.Sku, i.Quantity, i.UnitPriceKhr, i.LineTotalKhr, i.IsTaxable))
                 .ToList(),
+            SubtotalKhr = sale.SubtotalKhr,
             SubtotalUsd = sale.SubtotalUsd,
             DiscountPercent = sale.DiscountPercent,
+            DiscountTotalKhr = sale.DiscountTotalKhr,
             DiscountTotalUsd = sale.DiscountTotalUsd,
             TaxRatePercent = sale.TaxRatePercent,
+            TaxTotalKhr = sale.TaxTotalKhr,
             TaxTotalUsd = sale.TaxTotalUsd,
-            TotalUsd = sale.TotalUsd,
             TotalKhr = sale.TotalKhr,
+            TotalUsd = sale.TotalUsd,
             ExchangeRateKhrPerUsd = sale.ExchangeRateKhrPerUsd,
             Payment = new ReceiptPaymentData(
                 sale.Payment.Method,
@@ -173,9 +178,11 @@ public sealed class SalesService
                 sale.Payment.Currency,
                 sale.Payment.Provider,
                 sale.Payment.ExternalReference,
+                sale.Payment.AmountKhr,
                 sale.Payment.AmountUsd,
                 sale.Payment.AmountTendered,
                 sale.Payment.ChangeAmount,
+                sale.Payment.ChangeAmountKhr,
                 sale.Payment.ChangeAmountUsd,
                 sale.Payment.ExchangeRateKhrPerUsd,
                 TimeZoneHelper.FormatLocal(sale.Payment.PaidAtUtc, timeZone, "dd MMM yyyy, HH:mm"))

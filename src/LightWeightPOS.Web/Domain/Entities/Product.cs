@@ -11,10 +11,10 @@ public sealed class Product
     public int CategoryId { get; set; }
     public Category Category { get; set; } = null!;
 
-    /// <summary>Selling price in USD, the base currency of the store.</summary>
+    /// <summary>Selling price in KHR (whole riel), the base currency of the store.</summary>
     public decimal UnitPrice { get; set; }
 
-    /// <summary>Landed cost in USD. Visible to managers/administrators only in the UI.</summary>
+    /// <summary>Landed cost in KHR (whole riel). Visible to managers/administrators only in the UI.</summary>
     public decimal CostPrice { get; set; }
 
     /// <summary>Whether the store tax rate applies to this product.</summary>

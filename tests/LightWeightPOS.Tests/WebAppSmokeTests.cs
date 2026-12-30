@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using LightWeightPOS.Application.Checkout;
+using LightWeightPOS.Application.Common;
 using LightWeightPOS.Domain.Entities;
 using LightWeightPOS.Domain.Enums;
 using LightWeightPOS.Infrastructure.Data;
@@ -183,7 +184,8 @@ public sealed class WebAppSmokeTests
         Assert.All(sales, sale =>
         {
             Assert.Equal(SaleStatus.Completed, sale.Status);
-            Assert.Equal(sale.TotalUsd, sale.SubtotalUsd - sale.DiscountTotalUsd + sale.TaxTotalUsd);
+            Assert.Equal(sale.TotalKhr, sale.SubtotalKhr - sale.DiscountTotalKhr + sale.TaxTotalKhr);
+            Assert.Equal(Money.ToUsd(sale.TotalKhr, sale.ExchangeRateKhrPerUsd), sale.TotalUsd);
             Assert.NotNull(sale.Payment);
             Assert.NotEmpty(sale.Items);
         });
@@ -216,16 +218,26 @@ public sealed class WebAppSmokeTests
         Assert.Contains("id=\"pos-app\"", html, StringComparison.Ordinal);
         Assert.Contains("data-can-discount=\"false\"", html, StringComparison.Ordinal);
         Assert.Contains("data-khqr-enabled=\"true\"", html, StringComparison.Ordinal);
+        Assert.Contains("data-cash-currency=\"Khr\"", html, StringComparison.Ordinal);
+        Assert.Contains("id=\"summary-total-khr\"", html, StringComparison.Ordinal);
         Assert.Contains("/js/checkout.js", html, StringComparison.Ordinal);
 
-        // Cashier can read the catalog; the fresh water product is taxable at $0.75.
+        // Cashier can read the catalog; the fresh water product is taxable at 3,000 KHR.
         var catalog = await ReadJsonAsync(await client.GetAsync("/api/catalog"));
         var water = catalog.GetProperty("products").EnumerateArray()
             .Single(p => p.GetProperty("sku").GetString() == "BEV-WTR-15");
         var waterId = water.GetProperty("id").GetInt32();
-        Assert.Equal(0.75m, water.GetProperty("unitPriceUsd").GetDecimal());
+        Assert.Equal(3000m, water.GetProperty("unitPriceKhr").GetDecimal());
+        Assert.Equal(0.73m, water.GetProperty("unitPriceUsd").GetDecimal());
         Assert.True(water.GetProperty("isTaxable").GetBoolean());
         Assert.Equal(48, water.GetProperty("stockQuantity").GetInt32());
+
+        // The POS script must call the real catalog route (with optional search/category query params).
+        var posScript = await client.GetStringAsync("/js/checkout.js");
+        Assert.Contains("return \"/api/catalog\" +", posScript, StringComparison.Ordinal);
+        Assert.DoesNotContain("/api/catalog/products", posScript, StringComparison.Ordinal);
+        var filtered = await ReadJsonAsync(await client.GetAsync("/api/catalog?search=Angkor"));
+        Assert.Single(filtered.GetProperty("products").EnumerateArray());
 
         // Changing the cart on the client cannot influence pricing: the server recomputes the quote.
         var quote = await ReadJsonAsync(await PostJsonAsync(client, "/api/checkout/quote", token, new
@@ -233,10 +245,13 @@ public sealed class WebAppSmokeTests
             items = new[] { new { productId = waterId, quantity = 2 } },
             discountPercent = 0
         }));
-        Assert.Equal(1.50m, quote.GetProperty("subtotalUsd").GetDecimal());
+        Assert.Equal(6000m, quote.GetProperty("subtotalKhr").GetDecimal());
+        Assert.Equal(600m, quote.GetProperty("taxTotalKhr").GetDecimal());
+        Assert.Equal(6600m, quote.GetProperty("totalKhr").GetDecimal());
+        Assert.Equal(1.46m, quote.GetProperty("subtotalUsd").GetDecimal());
         Assert.Equal(0.15m, quote.GetProperty("taxTotalUsd").GetDecimal());
-        Assert.Equal(1.65m, quote.GetProperty("totalUsd").GetDecimal());
-        Assert.Equal(6765m, quote.GetProperty("totalKhr").GetDecimal());
+        Assert.Equal(1.61m, quote.GetProperty("totalUsd").GetDecimal());
+        Assert.Equal(4100m, quote.GetProperty("exchangeRateKhrPerUsd").GetDecimal());
 
         // Cashiers may not apply a manual discount, not even through a direct API call.
         var forbiddenDiscount = await PostJsonAsync(client, "/api/checkout/quote", token, new
@@ -247,29 +262,32 @@ public sealed class WebAppSmokeTests
         Assert.Equal((HttpStatusCode)422, forbiddenDiscount.StatusCode);
         Assert.Contains("discountPercent", await forbiddenDiscount.Content.ReadAsStringAsync(), StringComparison.Ordinal);
 
-        // Completing the sale with USD cash tenders $5.00 and returns $3.35 change.
+        // Completing the sale with KHR cash tenders 10,000 riel against 6,600 due and returns 3,400 change.
         var checkoutToken = Guid.NewGuid();
         var completeBody = new
         {
             checkoutToken,
             items = new[] { new { productId = waterId, quantity = 2 } },
             discountPercent = 0,
-            payment = new { method = "Cash", currency = "Usd", tenderedAmount = 5.00m }
+            payment = new { method = "Cash", currency = "Khr", tenderedAmount = 10000m }
         };
 
         var completed = await ReadJsonAsync(await PostJsonAsync(client, "/api/checkout/complete", token, completeBody));
         var saleId = completed.GetProperty("saleId").GetInt64();
         var receiptNumber = completed.GetProperty("receiptNumber").GetString();
         Assert.Matches(@"^BM-\d{8}-\d{6}$", receiptNumber);
-        Assert.Equal(1.65m, completed.GetProperty("totalUsd").GetDecimal());
-        Assert.Equal(6765m, completed.GetProperty("totalKhr").GetDecimal());
+        Assert.Equal(6600m, completed.GetProperty("totalKhr").GetDecimal());
+        Assert.Equal(1.61m, completed.GetProperty("totalUsd").GetDecimal());
+        Assert.Equal(600m, completed.GetProperty("taxTotalKhr").GetDecimal());
         Assert.Equal(0.15m, completed.GetProperty("taxTotalUsd").GetDecimal());
         var payment = completed.GetProperty("payment");
         Assert.Equal("Cash", payment.GetProperty("method").GetString());
-        Assert.Equal("Usd", payment.GetProperty("currency").GetString());
-        Assert.Equal(5.00m, payment.GetProperty("amountTendered").GetDecimal());
-        Assert.Equal(3.35m, payment.GetProperty("changeAmount").GetDecimal());
-        Assert.Equal(3.35m, payment.GetProperty("changeAmountUsd").GetDecimal());
+        Assert.Equal("Khr", payment.GetProperty("currency").GetString());
+        Assert.Equal(6600m, payment.GetProperty("amountKhr").GetDecimal());
+        Assert.Equal(10000m, payment.GetProperty("amountTendered").GetDecimal());
+        Assert.Equal(3400m, payment.GetProperty("changeAmount").GetDecimal());
+        Assert.Equal(3400m, payment.GetProperty("changeAmountKhr").GetDecimal());
+        Assert.Equal(0.83m, payment.GetProperty("changeAmountUsd").GetDecimal());
 
         // A browser retry with the same checkout token is idempotent: same receipt, stock deducted once.
         var retried = await ReadJsonAsync(await PostJsonAsync(client, "/api/checkout/complete", token, completeBody));

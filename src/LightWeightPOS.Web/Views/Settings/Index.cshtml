@@ -64,7 +64,7 @@
                 <div>
                     <p class="eyebrow">Pricing</p>
                     <h2 id="money-heading">Tax, exchange rate and discounts</h2>
-                    <p class="card-subtitle">Prices are stored in USD. Riel totals use the exchange rate below, rounded to whole riel.</p>
+                    <p class="card-subtitle">Product prices are stored in KHR (whole riel), the store's base currency. USD equivalents and USD cash totals use the exchange rate below.</p>
                 </div>
             </div>
             <div class="form-grid">
@@ -184,7 +184,7 @@
             <p class="detail-note">
                 @if (Model.CardGatewayConfigured)
                 {
-                    <span><strong>@Model.CardProviderName</strong> authorizes card payments when a sale is completed. Card sales are recorded in USD.</span>
+                    <span><strong>@Model.CardProviderName</strong> authorizes card payments when a sale is completed. Card sales are recorded in USD using the sale's KHR total converted at the exchange rate.</span>
                 }
                 else
                 {
@@ -202,7 +202,7 @@
                 </div>
             </div>
             <ul class="check-list">
-                <li>@await Html.PartialAsync("_Icon", "check-circle") <span>Dynamic payload with the exact USD or KHR amount</span></li>
+                <li>@await Html.PartialAsync("_Icon", "check-circle") <span>Dynamic payload with the exact KHR amount, or its USD equivalent</span></li>
                 <li>@await Html.PartialAsync("_Icon", "check-circle") <span>Unique bill number and 5-minute expiry window</span></li>
                 <li>@await Html.PartialAsync("_Icon", "check-circle") <span>QR image rendered on the local server</span></li>
                 <li>@await Html.PartialAsync("_Icon", "info") <span>Cashier checks the customer's banking app before confirming</span></li>

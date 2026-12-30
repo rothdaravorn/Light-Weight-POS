@@ -16,7 +16,7 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261226014606_InitialCreate";
+    public override string LastMigrationId => "20261228062006_KhrBaseCurrency";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -146,6 +146,10 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
 
                 SqlServerPropertyBuilderExtensions.UseIdentityColumn(id);
 
+                b.Property<decimal>("AmountKhr")
+                    .HasPrecision(18, 2)
+                    .HasColumnType("decimal(18,2)");
+
                 b.Property<decimal>("AmountTendered")
                     .HasPrecision(18, 2)
                     .HasColumnType("decimal(18,2)");
@@ -155,6 +159,10 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("decimal(18,2)");
 
                 b.Property<decimal>("ChangeAmount")
+                    .HasPrecision(18, 2)
+                    .HasColumnType("decimal(18,2)");
+
+                b.Property<decimal>("ChangeAmountKhr")
                     .HasPrecision(18, 2)
                     .HasColumnType("decimal(18,2)");
 
@@ -223,8 +231,8 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("int");
 
                 b.Property<decimal>("CostPrice")
-                    .HasPrecision(18, 2)
-                    .HasColumnType("decimal(18,2)");
+                    .HasPrecision(18)
+                    .HasColumnType("decimal(18,0)");
 
                 b.Property<DateTime>("CreatedAtUtc")
                     .HasColumnType("datetime2");
@@ -262,8 +270,8 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("int");
 
                 b.Property<decimal>("UnitPrice")
-                    .HasPrecision(18, 2)
-                    .HasColumnType("decimal(18,2)");
+                    .HasPrecision(18)
+                    .HasColumnType("decimal(18,0)");
 
                 b.Property<DateTime?>("UpdatedAtUtc")
                     .HasColumnType("datetime2");
@@ -310,6 +318,10 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                     .HasPrecision(5, 2)
                     .HasColumnType("decimal(5,2)");
 
+                b.Property<decimal>("DiscountTotalKhr")
+                    .HasPrecision(18, 2)
+                    .HasColumnType("decimal(18,2)");
+
                 b.Property<decimal>("DiscountTotalUsd")
                     .HasPrecision(18, 2)
                     .HasColumnType("decimal(18,2)");
@@ -326,6 +338,10 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                 b.Property<int>("Status")
                     .HasColumnType("int");
 
+                b.Property<decimal>("SubtotalKhr")
+                    .HasPrecision(18, 2)
+                    .HasColumnType("decimal(18,2)");
+
                 b.Property<decimal>("SubtotalUsd")
                     .HasPrecision(18, 2)
                     .HasColumnType("decimal(18,2)");
@@ -333,6 +349,10 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                 b.Property<decimal>("TaxRatePercent")
                     .HasPrecision(5, 2)
                     .HasColumnType("decimal(5,2)");
+
+                b.Property<decimal>("TaxTotalKhr")
+                    .HasPrecision(18, 2)
+                    .HasColumnType("decimal(18,2)");
 
                 b.Property<decimal>("TaxTotalUsd")
                     .HasPrecision(18, 2)
@@ -379,7 +399,7 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                 b.Property<bool>("IsTaxable")
                     .HasColumnType("bit");
 
-                b.Property<decimal>("LineTotalUsd")
+                b.Property<decimal>("LineTotalKhr")
                     .HasPrecision(18, 2)
                     .HasColumnType("decimal(18,2)");
 
@@ -402,7 +422,7 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(32)
                     .HasColumnType("nvarchar(32)");
 
-                b.Property<decimal>("UnitPriceUsd")
+                b.Property<decimal>("UnitPriceKhr")
                     .HasPrecision(18, 2)
                     .HasColumnType("decimal(18,2)");
 

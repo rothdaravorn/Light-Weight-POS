@@ -29,7 +29,7 @@
                         <th scope="col" class="col-rank">#</th>
                         <th scope="col">Item</th>
                         <th scope="col" class="num">Qty sold</th>
-                        <th scope="col" class="num">Item sales (USD)</th>
+                        <th scope="col" class="num">Item sales (KHR)</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -48,7 +48,7 @@
                                 </div>
                             </td>
                             <td class="num"><strong>@Display.Number(item.QuantitySold)</strong></td>
-                            <td class="num">@Display.Usd(item.GrossSalesUsd)</td>
+                            <td class="num">@Display.Khr(item.GrossSalesKhr)</td>
                         </tr>
                     }
                 </tbody>

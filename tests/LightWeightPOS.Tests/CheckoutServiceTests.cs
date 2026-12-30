@@ -77,11 +77,11 @@ public sealed class CheckoutServiceTests
                 CreatedAtUtc = Clock.GetUtcNow().UtcDateTime
             };
 
-            Rice = NewProduct("Thai Jasmine Rice 5kg", "RICE-5", "8850001000017", category, 3.50m, taxable: true, stock: 5, reorder: 2);
-            Eggs = NewProduct("Farm Eggs 10 pcs", "FRS-EGG-010", "8850001000257", category, 2.40m, taxable: false, stock: 10, reorder: 3);
-            Inactive = NewProduct("Discontinued Noodles", "OLD-001", "8850001000999", category, 1.00m, taxable: true, stock: 10, reorder: 2, active: false);
-            SoldOut = NewProduct("Sold Out Soda", "SODA-0", "8850001000888", category, 1.25m, taxable: true, stock: 0, reorder: 2);
-            Sparse = NewProduct("Single Banana", "BAN-1", "8850001000777", category, 0.50m, taxable: false, stock: 1, reorder: 1);
+            Rice = NewProduct("Thai Jasmine Rice 5kg", "RICE-5", "8850001000017", category, 14350m, taxable: true, stock: 5, reorder: 2);
+            Eggs = NewProduct("Farm Eggs 10 pcs", "FRS-EGG-010", "8850001000257", category, 9840m, taxable: false, stock: 10, reorder: 3);
+            Inactive = NewProduct("Discontinued Noodles", "OLD-001", "8850001000999", category, 4100m, taxable: true, stock: 10, reorder: 2, active: false);
+            SoldOut = NewProduct("Sold Out Soda", "SODA-0", "8850001000888", category, 5125m, taxable: true, stock: 0, reorder: 2);
+            Sparse = NewProduct("Single Banana", "BAN-1", "8850001000777", category, 2050m, taxable: false, stock: 1, reorder: 1);
 
             Db.AddRange(Settings, cashier, other, Rice, Eggs, Inactive, SoldOut, Sparse);
             Db.SaveChanges();
@@ -95,7 +95,7 @@ public sealed class CheckoutServiceTests
                 Barcode = barcode,
                 Category = category,
                 UnitPrice = price,
-                CostPrice = Math.Round(price * 0.7m, 2),
+                CostPrice = Math.Round(price * 0.7m, 0, MidpointRounding.AwayFromZero),
                 IsTaxable = taxable,
                 StockQuantity = stock,
                 ReorderThreshold = reorder,
@@ -171,13 +171,16 @@ public sealed class CheckoutServiceTests
             QuoteRequest(0m, (fx.Rice.Id, 2), (fx.Eggs.Id, 1)),
             canApplyDiscount: true);
 
+        Assert.Equal(38540m, quote.SubtotalKhr);
         Assert.Equal(9.40m, quote.SubtotalUsd);
+        Assert.Equal(0m, quote.DiscountTotalKhr);
         Assert.Equal(0m, quote.DiscountTotalUsd);
         Assert.Equal(0m, quote.DiscountPercent);
         Assert.Equal(10m, quote.TaxRatePercent);
+        Assert.Equal(2870m, quote.TaxTotalKhr);
         Assert.Equal(0.70m, quote.TaxTotalUsd);
+        Assert.Equal(41410m, quote.TotalKhr);
         Assert.Equal(10.10m, quote.TotalUsd);
-        Assert.Equal(41410m, quote.TotalKhr); // 10.10 * 4100
         Assert.Equal(4100m, quote.ExchangeRateKhrPerUsd);
 
         Assert.Collection(quote.Items,
@@ -187,15 +190,19 @@ public sealed class CheckoutServiceTests
                 Assert.Equal("Thai Jasmine Rice 5kg", line.Name);
                 Assert.Equal("RICE-5", line.Sku);
                 Assert.True(line.IsTaxable);
+                Assert.Equal(14350m, line.UnitPriceKhr);
                 Assert.Equal(3.50m, line.UnitPriceUsd);
                 Assert.Equal(2, line.Quantity);
                 Assert.Equal(5, line.StockQuantity);
+                Assert.Equal(28700m, line.LineTotalKhr);
                 Assert.Equal(7.00m, line.LineTotalUsd);
             },
             line =>
             {
                 Assert.Equal(fx.Eggs.Id, line.ProductId);
                 Assert.False(line.IsTaxable);
+                Assert.Equal(9840m, line.UnitPriceKhr);
+                Assert.Equal(9840m, line.LineTotalKhr);
                 Assert.Equal(2.40m, line.LineTotalUsd);
                 Assert.Equal(10, line.StockQuantity);
             });
@@ -211,11 +218,14 @@ public sealed class CheckoutServiceTests
             QuoteRequest(10m, (fx.Rice.Id, 2), (fx.Eggs.Id, 1)),
             canApplyDiscount: true);
 
+        Assert.Equal(38540m, quote.SubtotalKhr);
+        Assert.Equal(3854m, quote.DiscountTotalKhr);
+        Assert.Equal(2583m, quote.TaxTotalKhr);
+        Assert.Equal(37269m, quote.TotalKhr);
         Assert.Equal(9.40m, quote.SubtotalUsd);
         Assert.Equal(0.94m, quote.DiscountTotalUsd);
         Assert.Equal(0.63m, quote.TaxTotalUsd);
         Assert.Equal(9.09m, quote.TotalUsd);
-        Assert.Equal(37269m, quote.TotalKhr); // 9.09 * 4100
     }
 
     [Fact]
@@ -230,6 +240,9 @@ public sealed class CheckoutServiceTests
 
         var line = Assert.Single(quote.Items);
         Assert.Equal(3, line.Quantity);
+        Assert.Equal(43050m, quote.SubtotalKhr);
+        Assert.Equal(4305m, quote.TaxTotalKhr);
+        Assert.Equal(47355m, quote.TotalKhr);
         Assert.Equal(10.50m, quote.SubtotalUsd);
         Assert.Equal(1.05m, quote.TaxTotalUsd);
         Assert.Equal(11.55m, quote.TotalUsd);
@@ -249,6 +262,7 @@ public sealed class CheckoutServiceTests
         // Exactly the configured maximum is allowed for a manager.
         var atLimit = await service.QuoteAsync(QuoteRequest(30m, (fx.Rice.Id, 1)), canApplyDiscount: true);
         Assert.Equal(30m, atLimit.DiscountPercent);
+        Assert.Equal(4305m, atLimit.DiscountTotalKhr);
         Assert.Equal(1.05m, atLimit.DiscountTotalUsd);
     }
 
@@ -394,18 +408,22 @@ public sealed class CheckoutServiceTests
         Assert.True(result.SaleId > 0);
         Assert.Equal("BM-20261225-000001", result.ReceiptNumber);
         Assert.Equal(fx.Clock.GetUtcNow().UtcDateTime, result.CreatedAtUtc);
-        Assert.Equal(7.70m, result.TotalUsd);
         Assert.Equal(31570m, result.TotalKhr);
+        Assert.Equal(7.70m, result.TotalUsd);
+        Assert.Equal(0m, result.DiscountTotalKhr);
         Assert.Equal(0m, result.DiscountTotalUsd);
+        Assert.Equal(2870m, result.TaxTotalKhr);
         Assert.Equal(0.70m, result.TaxTotalUsd);
         Assert.Equal(PaymentMethod.Cash, result.Payment.Method);
         Assert.Equal(CurrencyCode.Usd, result.Payment.Currency);
         Assert.Equal("cash", result.Payment.Provider);
         Assert.Equal(string.Empty, result.Payment.Reference);
         Assert.Null(result.Payment.QrPayload);
+        Assert.Equal(31570m, result.Payment.AmountKhr);
         Assert.Equal(7.70m, result.Payment.AmountUsd);
         Assert.Equal(10.00m, result.Payment.AmountTendered);
         Assert.Equal(2.30m, result.Payment.ChangeAmount);
+        Assert.Equal(9430m, result.Payment.ChangeAmountKhr);
         Assert.Equal(2.30m, result.Payment.ChangeAmountUsd);
         Assert.Equal(1, fx.Receipts.Calls);
         Assert.Equal(1, fx.Transactions.Calls);
@@ -415,8 +433,10 @@ public sealed class CheckoutServiceTests
         Assert.Equal(token, sale.CheckoutToken);
         Assert.Equal(Fixture.CashierId, sale.CashierId);
         Assert.Equal(SaleStatus.Completed, sale.Status);
+        Assert.Equal(28700m, sale.SubtotalKhr);
         Assert.Equal(7.00m, sale.SubtotalUsd);
         Assert.Equal(31570m, sale.TotalKhr);
+        Assert.Equal(7.70m, sale.TotalUsd);
         Assert.Equal(4100m, sale.ExchangeRateKhrPerUsd);
 
         var item = Assert.Single(sale.Items);
@@ -425,14 +445,17 @@ public sealed class CheckoutServiceTests
         Assert.Equal("RICE-5", item.Sku);
         Assert.Equal("8850001000017", item.Barcode);
         Assert.Equal(2, item.Quantity);
-        Assert.Equal(3.50m, item.UnitPriceUsd);
-        Assert.Equal(7.00m, item.LineTotalUsd);
+        Assert.Equal(14350m, item.UnitPriceKhr);
+        Assert.Equal(28700m, item.LineTotalKhr);
         Assert.True(item.IsTaxable);
 
         Assert.NotNull(sale.Payment);
         Assert.Equal(PaymentMethod.Cash, sale.Payment!.Method);
+        Assert.Equal(31570m, sale.Payment.AmountKhr);
+        Assert.Equal(7.70m, sale.Payment.AmountUsd);
         Assert.Equal(10.00m, sale.Payment.AmountTendered);
         Assert.Equal(2.30m, sale.Payment.ChangeAmount);
+        Assert.Equal(9430m, sale.Payment.ChangeAmountKhr);
         Assert.Equal(2.30m, sale.Payment.ChangeAmountUsd);
         Assert.Equal(fx.Clock.GetUtcNow().UtcDateTime, sale.Payment.PaidAtUtc);
 
@@ -460,19 +483,22 @@ public sealed class CheckoutServiceTests
             Fixture.CashierId,
             canApplyDiscount: true);
 
-        Assert.Equal(7.70m, result.TotalUsd);
         Assert.Equal(31570m, result.TotalKhr);
+        Assert.Equal(7.70m, result.TotalUsd);
         Assert.Equal(PaymentMethod.Cash, result.Payment.Method);
         Assert.Equal(CurrencyCode.Khr, result.Payment.Currency);
         Assert.Equal(32000m, result.Payment.AmountTendered);
         Assert.Equal(430m, result.Payment.ChangeAmount);
+        Assert.Equal(430m, result.Payment.ChangeAmountKhr);
         Assert.Equal(0.10m, result.Payment.ChangeAmountUsd); // 430 / 4100 = 0.10487... => 0.10
 
         fx.Db.ChangeTracker.Clear();
         var payment = await fx.Db.Payments.SingleAsync();
         Assert.Equal(32000m, payment.AmountTendered);
         Assert.Equal(430m, payment.ChangeAmount);
+        Assert.Equal(430m, payment.ChangeAmountKhr);
         Assert.Equal(0.10m, payment.ChangeAmountUsd);
+        Assert.Equal(31570m, payment.AmountKhr);
         Assert.Equal(7.70m, payment.AmountUsd);
         Assert.Equal(4100m, payment.ExchangeRateKhrPerUsd);
         Assert.Equal(PaymentStatus.Captured, payment.Status);
@@ -531,7 +557,36 @@ public sealed class CheckoutServiceTests
             Fixture.CashierId, true);
 
         Assert.Equal(0m, result.Payment.ChangeAmount);
+        Assert.Equal(0m, result.Payment.ChangeAmountKhr);
         Assert.Equal(0m, result.Payment.ChangeAmountUsd);
+
+        var khrDue = await service.CompleteAsync(
+            CompleteRequest(Guid.NewGuid(), Cash(31570m, CurrencyCode.Khr), 0m, (fx.Rice.Id, 2)),
+            Fixture.CashierId, true);
+
+        Assert.Equal(31570m, khrDue.Payment.AmountTendered);
+        Assert.Equal(0m, khrDue.Payment.ChangeAmount);
+        Assert.Equal(0m, khrDue.Payment.ChangeAmountKhr);
+        Assert.Equal(0m, khrDue.Payment.ChangeAmountUsd);
+    }
+
+    [Fact]
+    public async Task Complete_DefaultPaymentCurrency_IsKhr()
+    {
+        using var fx = new Fixture();
+        var service = fx.CreateService();
+
+        var result = await service.CompleteAsync(
+            CompleteRequest(Guid.NewGuid(), new PaymentRequest
+            {
+                Method = PaymentMethod.Cash,
+                TenderedAmount = 32000m
+            }, 0m, (fx.Rice.Id, 2)),
+            Fixture.CashierId, true);
+
+        Assert.Equal(CurrencyCode.Khr, result.Payment.Currency);
+        Assert.Equal(430m, result.Payment.ChangeAmount);
+        Assert.Equal(0.10m, result.Payment.ChangeAmountUsd);
     }
 
     /* ---------------------------------------------------------------------
@@ -551,6 +606,7 @@ public sealed class CheckoutServiceTests
 
         Assert.Equal(first.SaleId, second.SaleId);
         Assert.Equal(first.ReceiptNumber, second.ReceiptNumber);
+        Assert.Equal(first.TotalKhr, second.TotalKhr);
         Assert.Equal(first.TotalUsd, second.TotalUsd);
         Assert.Equal(first.Payment.AmountTendered, second.Payment.AmountTendered);
         Assert.Equal(1, fx.Receipts.Calls);
@@ -634,6 +690,7 @@ public sealed class CheckoutServiceTests
         var ok = await service.CompleteAsync(
             CompleteRequest(Guid.NewGuid(), Cash(10m), 0m, (fx.Rice.Id, 2)),
             Fixture.CashierId, canApplyDiscount: false);
+        Assert.Equal(31570m, ok.TotalKhr);
         Assert.Equal(7.70m, ok.TotalUsd);
     }
 
@@ -660,9 +717,12 @@ public sealed class CheckoutServiceTests
         Assert.Equal(CurrencyCode.Usd, result.Payment.Currency);
         Assert.Equal("Standalone card terminal (manual entry)", result.Payment.Provider);
         Assert.Equal("APR-482913", result.Payment.Reference);
+        Assert.Equal(31570m, result.Payment.AmountKhr);
         Assert.Equal(7.70m, result.Payment.AmountUsd);
         Assert.Equal(7.70m, result.Payment.AmountTendered);
         Assert.Equal(0m, result.Payment.ChangeAmount);
+        Assert.Equal(0m, result.Payment.ChangeAmountKhr);
+        Assert.Equal(0m, result.Payment.ChangeAmountUsd);
         Assert.Null(fx.Card.LastRequest); // no gateway call when unconfigured
     }
 
@@ -731,6 +791,8 @@ public sealed class CheckoutServiceTests
         Assert.Equal("hint-from-terminal", fx.Card.LastRequest.ReferenceHint);
         Assert.Equal("Fake Acquirer", result.Payment.Provider);
         Assert.Equal("ACQ-9001", result.Payment.Reference);
+        Assert.Equal(31570m, result.Payment.AmountKhr);
+        Assert.Equal(7.70m, result.Payment.AmountUsd);
     }
 
     [Fact]
@@ -795,9 +857,11 @@ public sealed class CheckoutServiceTests
         Assert.Equal(CurrencyCode.Usd, result.Payment.Currency);
         Assert.Equal("KHQR dynamic (manual confirmation)", result.Payment.Provider);
         Assert.Equal("BM-KHQR-0001", result.Payment.Reference);
+        Assert.Equal(31570m, result.Payment.AmountKhr);
         Assert.Equal(7.70m, result.Payment.AmountUsd);
         Assert.Equal(7.70m, result.Payment.AmountTendered);
         Assert.Equal(0m, result.Payment.ChangeAmount);
+        Assert.Equal(0m, result.Payment.ChangeAmountKhr);
         Assert.Equal(0m, result.Payment.ChangeAmountUsd);
         Assert.NotNull(result.Payment.QrPayload);
         Assert.StartsWith("000201010212", result.Payment.QrPayload);
@@ -809,6 +873,8 @@ public sealed class CheckoutServiceTests
         var payment = await fx.Db.Payments.SingleAsync();
         Assert.Equal("BM-KHQR-0001", payment.ExternalReference);
         Assert.Equal(result.Payment.QrPayload, payment.QrPayload);
+        Assert.Equal(31570m, payment.AmountKhr);
+        Assert.Equal(7.70m, payment.AmountUsd);
         Assert.Equal(7.70m, payment.AmountTendered);
         Assert.Equal(0m, payment.ChangeAmount);
     }
@@ -829,8 +895,9 @@ public sealed class CheckoutServiceTests
             Fixture.CashierId, true);
 
         Assert.Equal(CurrencyCode.Khr, result.Payment.Currency);
-        Assert.Equal(31570m, result.Payment.AmountTendered);
+        Assert.Equal(31570m, result.Payment.AmountKhr);
         Assert.Equal(7.70m, result.Payment.AmountUsd);
+        Assert.Equal(31570m, result.Payment.AmountTendered);
         Assert.Contains("5303116", result.Payment.QrPayload);
         Assert.Contains("540531570", result.Payment.QrPayload);
     }

@@ -18,7 +18,7 @@
         <p class="page-subtitle">Scan a barcode or tap a product to add it to the cart. Prices, tax and change are confirmed by the server before a sale is saved.</p>
     </div>
     <div class="pos-meta" aria-label="Checkout settings">
-        <span class="meta-pill">@await Html.PartialAsync("_Icon", "coins") 1 USD = @Display.Number(Model.ExchangeRateKhrPerUsd) KHR</span>
+        <span class="meta-pill">@await Html.PartialAsync("_Icon", "coins") Prices in KHR · 1 USD = @Display.Number(Model.ExchangeRateKhrPerUsd) KHR</span>
         <span class="meta-pill">@await Html.PartialAsync("_Icon", "tag") Tax @Model.TaxRatePercent.ToString("0.##", CultureInfo.InvariantCulture)%</span>
         @if (Model.CanApplyDiscount)
         {
@@ -150,7 +150,7 @@
                     </div>
                     @if (Model.CanApplyDiscount)
                     {
-                        <p id="discount-hint" class="summary-hint">Up to @maxDiscount% · <span id="summary-discount">$0.00 off</span></p>
+                        <p id="discount-hint" class="summary-hint">Up to @maxDiscount% · <span id="summary-discount">0 KHR off</span></p>
                     }
                     else
                     {
@@ -169,8 +169,8 @@
                         <small>Tax added to taxable items</small>
                     </div>
                     <div class="total-amounts">
-                        <strong id="summary-total-usd">—</strong>
-                        <span id="summary-total-khr">—</span>
+                        <strong id="summary-total-khr">—</strong>
+                        <span id="summary-total-usd">—</span>
                     </div>
                 </div>
             </div>
@@ -200,15 +200,15 @@
                     <div class="field-label-row">
                         <span class="field-label">Cash received in</span>
                         <div class="segmented" role="group" aria-label="Cash currency">
-                            <button type="button" class="segment is-active" data-cash-currency="Usd" aria-pressed="true">USD</button>
-                            <button type="button" class="segment" data-cash-currency="Khr" aria-pressed="false">KHR</button>
+                            <button type="button" class="segment is-active" data-cash-currency="Khr" aria-pressed="true">KHR</button>
+                            <button type="button" class="segment" data-cash-currency="Usd" aria-pressed="false">USD</button>
                         </div>
                     </div>
                     <div class="tender-field">
-                        <span class="tender-prefix" id="cash-tender-prefix" aria-hidden="true">$</span>
-                        <label class="sr-only" for="cash-tendered" id="cash-tendered-label">Cash received in USD</label>
-                        <input id="cash-tendered" type="number" min="0" step="0.01" inputmode="decimal" autocomplete="off" placeholder="0.00" />
-                        <span class="tender-suffix" id="cash-tender-suffix">USD</span>
+                        <span class="tender-prefix" id="cash-tender-prefix" aria-hidden="true">៛</span>
+                        <label class="sr-only" for="cash-tendered" id="cash-tendered-label">Cash received in KHR (whole riel)</label>
+                        <input id="cash-tendered" type="number" min="0" step="1" inputmode="numeric" autocomplete="off" placeholder="0" />
+                        <span class="tender-suffix" id="cash-tender-suffix">KHR</span>
                     </div>
                     <div id="cash-quick-buttons" class="quick-tender" role="group" aria-label="Quick cash amounts"></div>
                     <div class="change-box" aria-live="polite">
@@ -226,8 +226,8 @@
                     <div class="field-label-row">
                         <span class="field-label">Charge the QR in</span>
                         <div class="segmented" role="group" aria-label="KHQR currency">
-                            <button type="button" class="segment is-active" data-qr-currency="Usd" aria-pressed="true">USD</button>
-                            <button type="button" class="segment" data-qr-currency="Khr" aria-pressed="false">KHR</button>
+                            <button type="button" class="segment is-active" data-qr-currency="Khr" aria-pressed="true">KHR</button>
+                            <button type="button" class="segment" data-qr-currency="Usd" aria-pressed="false">USD</button>
                         </div>
                     </div>
                     <button type="button" id="khqr-generate" class="btn btn-primary btn-block">

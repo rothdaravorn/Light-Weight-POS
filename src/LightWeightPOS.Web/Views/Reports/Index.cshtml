@@ -2,9 +2,10 @@
 @{
     ViewData["Title"] = "Dashboard";
     var kpis = Model.Kpis;
-    var maxDaily = Model.DailySales.Count > 0 ? Model.DailySales.Max(p => p.TotalUsd) : 0m;
-    var maxMonthly = Model.MonthlySales.Count > 0 ? Model.MonthlySales.Max(p => p.TotalUsd) : 0m;
-    var dailyTotal = Model.DailySales.Sum(p => p.TotalUsd);
+    var maxDaily = Model.DailySales.Count > 0 ? Model.DailySales.Max(p => p.TotalKhr) : 0m;
+    var maxMonthly = Model.MonthlySales.Count > 0 ? Model.MonthlySales.Max(p => p.TotalKhr) : 0m;
+    var dailyTotalKhr = Model.DailySales.Sum(p => p.TotalKhr);
+    var dailyTotalUsd = Model.DailySales.Sum(p => p.TotalUsd);
     var hasStockAlerts = Model.LowStockCount > 0 || Model.OutOfStockCount > 0;
     ViewData["ReportPeriod"] = "this month";
 
@@ -24,7 +25,7 @@
     <div>
         <p class="eyebrow">Store pulse</p>
         <h1>Dashboard</h1>
-        <p class="page-subtitle">Daily and monthly sales at a glance. Figures come from completed sales, grouped by business date in the store's time zone.</p>
+        <p class="page-subtitle">Daily and monthly sales at a glance. Figures come from completed sales, grouped by business date in the store's time zone. Amounts are shown in KHR with USD equivalents.</p>
         <p class="meta-line">@await Html.PartialAsync("_Icon", "info") <span>@Model.LocalTodayLabel · updated @Model.GeneratedAtLocalLabel</span></p>
     </div>
     <div class="page-actions">
@@ -45,8 +46,8 @@
             <span class="kpi-icon kpi-icon-orange">@await Html.PartialAsync("_Icon", "cash")</span>
             <span class="kpi-label">Today's sales</span>
         </div>
-        <strong class="kpi-value">@Display.Usd(kpis.TodayTotalUsd)</strong>
-        <span class="kpi-note">@kpis.TodayTransactions @(kpis.TodayTransactions == 1 ? "sale" : "sales") completed today</span>
+        <strong class="kpi-value">@Display.Khr(kpis.TodayTotalKhr)</strong>
+        <span class="kpi-note">≈ @Display.Usd(kpis.TodayTotalUsd) · @kpis.TodayTransactions @(kpis.TodayTransactions == 1 ? "sale" : "sales") completed today</span>
         <span class="kpi-subnote">Today's date: @Model.LocalTodayLabel</span>
     </section>
 
@@ -55,9 +56,9 @@
             <span class="kpi-icon kpi-icon-green">@await Html.PartialAsync("_Icon", "trending")</span>
             <span class="kpi-label">This month</span>
         </div>
-        <strong class="kpi-value">@Display.Usd(kpis.MonthTotalUsd)</strong>
-        <span class="kpi-note">@kpis.MonthTransactions @(kpis.MonthTransactions == 1 ? "sale" : "sales") · @Model.MonthLabel</span>
-        <span class="kpi-subnote">Gross @Display.Usd(kpis.MonthGrossUsd) · Discounts @Display.Usd(kpis.MonthDiscountsUsd) · Tax @Display.Usd(kpis.MonthTaxUsd)</span>
+        <strong class="kpi-value">@Display.Khr(kpis.MonthTotalKhr)</strong>
+        <span class="kpi-note">≈ @Display.Usd(kpis.MonthTotalUsd) · @kpis.MonthTransactions @(kpis.MonthTransactions == 1 ? "sale" : "sales") · @Model.MonthLabel</span>
+        <span class="kpi-subnote">Gross @Display.Khr(kpis.MonthGrossKhr) · Discounts @Display.Khr(kpis.MonthDiscountsKhr) · Tax @Display.Khr(kpis.MonthTaxKhr)</span>
     </section>
 
     <section class="card kpi-card" aria-label="Average sale this month">
@@ -65,9 +66,9 @@
             <span class="kpi-icon kpi-icon-blue">@await Html.PartialAsync("_Icon", "receipt")</span>
             <span class="kpi-label">Average sale</span>
         </div>
-        <strong class="kpi-value">@Display.Usd(kpis.MonthAverageSaleUsd)</strong>
-        <span class="kpi-note">Per transaction this month</span>
-        <span class="kpi-subnote">Tax collected @Display.Usd(kpis.MonthTaxUsd) this month</span>
+        <strong class="kpi-value">@Display.Khr(kpis.MonthAverageSaleKhr)</strong>
+        <span class="kpi-note">≈ @Display.Usd(kpis.MonthAverageSaleUsd) per transaction this month</span>
+        <span class="kpi-subnote">Tax collected @Display.Khr(kpis.MonthTaxKhr) this month</span>
     </section>
 
     <section class="card kpi-card @(hasStockAlerts ? "kpi-card-warning" : string.Empty)" aria-label="Stock alerts">
@@ -90,17 +91,17 @@
             <div>
                 <p class="eyebrow">Last 14 days</p>
                 <h2 id="daily-heading">Daily sales</h2>
-                <p class="card-subtitle">@Display.Usd(dailyTotal) collected over the 14-day window ending today.</p>
+                <p class="card-subtitle">@Display.Khr(dailyTotalKhr) (≈ @Display.Usd(dailyTotalUsd)) collected over the 14-day window ending today.</p>
             </div>
-            <span class="chart-legend"><span class="legend-dot"></span> Total USD</span>
+            <span class="chart-legend"><span class="legend-dot"></span> Total KHR</span>
         </div>
 
         <div class="bar-chart-scroll">
-            <div class="bar-chart bar-chart-daily" role="img" aria-label="Bar chart of daily sales in USD for the last 14 days. Total @Display.Usd(dailyTotal).">
+            <div class="bar-chart bar-chart-daily" role="img" aria-label="Bar chart of daily sales in KHR for the last 14 days. Total @Display.Khr(dailyTotalKhr).">
                 @foreach (var point in Model.DailySales)
                 {
-                    var height = BarHeight(point.TotalUsd, maxDaily);
-                    <div class="bar-col @(point.TotalUsd <= 0m ? "is-zero" : string.Empty)" title="@($"{point.DayLabel}: {Display.Usd(point.TotalUsd)} from {point.Transactions} {(point.Transactions == 1 ? "sale" : "sales")}")">
+                    var height = BarHeight(point.TotalKhr, maxDaily);
+                    <div class="bar-col @(point.TotalKhr <= 0m ? "is-zero" : string.Empty)" title="@($"{point.DayLabel}: {Display.Khr(point.TotalKhr)} (≈ {Display.Usd(point.TotalUsd)}) from {point.Transactions} {(point.Transactions == 1 ? "sale" : "sales")}")">
                         <div class="bar-track">
                             <div class="bar-fill" style="height: @(height)%"></div>
                         </div>
@@ -119,7 +120,7 @@
             <div class="table-wrap">
                 <table class="data-table data-table-compact">
                     <thead>
-                        <tr><th scope="col">Day</th><th scope="col" class="num">Sales</th><th scope="col" class="num">Total USD</th><th scope="col" class="num">Gross item sales</th></tr>
+                        <tr><th scope="col">Day</th><th scope="col" class="num">Sales</th><th scope="col" class="num">Total KHR</th><th scope="col" class="num">Gross item sales</th></tr>
                     </thead>
                     <tbody>
                         @foreach (var point in Model.DailySales)
@@ -127,8 +128,8 @@
                             <tr>
                                 <td>@point.Date.ToString("ddd, dd MMM yyyy", CultureInfo.InvariantCulture)</td>
                                 <td class="num">@point.Transactions</td>
-                                <td class="num">@Display.Usd(point.TotalUsd)</td>
-                                <td class="num">@Display.Usd(point.GrossUsd)</td>
+                                <td class="num">@Display.Khr(point.TotalKhr)</td>
+                                <td class="num">@Display.Khr(point.GrossKhr)</td>
                             </tr>
                         }
                     </tbody>
@@ -144,15 +145,15 @@
                 <h2 id="monthly-heading">Monthly sales</h2>
                 <p class="card-subtitle">Sales collected each month. @Model.MonthLabel is still in progress.</p>
             </div>
-            <span class="chart-legend"><span class="legend-dot legend-dot-green"></span> Total USD</span>
+            <span class="chart-legend"><span class="legend-dot legend-dot-green"></span> Total KHR</span>
         </div>
 
         <div class="bar-chart-scroll">
-            <div class="bar-chart bar-chart-monthly" role="img" aria-label="Bar chart of monthly sales in USD for the last 12 months.">
+            <div class="bar-chart bar-chart-monthly" role="img" aria-label="Bar chart of monthly sales in KHR for the last 12 months.">
                 @foreach (var point in Model.MonthlySales)
                 {
-                    var height = BarHeight(point.TotalUsd, maxMonthly);
-                    <div class="bar-col @(point.TotalUsd <= 0m ? "is-zero" : string.Empty)" title="@($"{point.MonthLabel}: {Display.Usd(point.TotalUsd)} from {point.Transactions} {(point.Transactions == 1 ? "sale" : "sales")}")">
+                    var height = BarHeight(point.TotalKhr, maxMonthly);
+                    <div class="bar-col @(point.TotalKhr <= 0m ? "is-zero" : string.Empty)" title="@($"{point.MonthLabel}: {Display.Khr(point.TotalKhr)} (≈ {Display.Usd(point.TotalUsd)}) from {point.Transactions} {(point.Transactions == 1 ? "sale" : "sales")}")">
                         <div class="bar-track">
                             <div class="bar-fill bar-fill-green" style="height: @(height)%"></div>
                         </div>
@@ -171,7 +172,7 @@
             <div class="table-wrap">
                 <table class="data-table data-table-compact">
                     <thead>
-                        <tr><th scope="col">Month</th><th scope="col" class="num">Sales</th><th scope="col" class="num">Total USD</th></tr>
+                        <tr><th scope="col">Month</th><th scope="col" class="num">Sales</th><th scope="col" class="num">Total KHR</th></tr>
                     </thead>
                     <tbody>
                         @foreach (var point in Model.MonthlySales)
@@ -179,7 +180,7 @@
                             <tr>
                                 <td>@point.MonthLabel</td>
                                 <td class="num">@point.Transactions</td>
-                                <td class="num">@Display.Usd(point.TotalUsd)</td>
+                                <td class="num">@Display.Khr(point.TotalKhr)</td>
                             </tr>
                         }
                     </tbody>

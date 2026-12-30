@@ -237,7 +237,11 @@ public static class DbInitializer
                 i.Product.UnitPrice,
                 i.Quantity)).ToList();
             var pricing = PricingEngine.Calculate(inputs, draft.DiscountPercent, settings.TaxRatePercent);
-            var totalKhr = Money.ToKhr(pricing.TotalUsd, settings.ExchangeRateKhrPerUsd);
+            var exchangeRate = settings.ExchangeRateKhrPerUsd;
+            var subtotalUsd = Money.ToUsd(pricing.SubtotalKhr, exchangeRate);
+            var discountTotalUsd = Money.ToUsd(pricing.DiscountTotalKhr, exchangeRate);
+            var taxTotalUsd = Money.ToUsd(pricing.TaxTotalKhr, exchangeRate);
+            var totalUsd = Money.ToUsd(pricing.TotalKhr, exchangeRate);
 
             var sale = new Sale
             {
@@ -246,14 +250,17 @@ public static class DbInitializer
                 CashierId = cashier.Id,
                 CreatedAtUtc = draft.CreatedAtUtc,
                 Status = SaleStatus.Completed,
-                SubtotalUsd = pricing.SubtotalUsd,
+                SubtotalKhr = pricing.SubtotalKhr,
+                SubtotalUsd = subtotalUsd,
                 DiscountPercent = pricing.DiscountPercent,
-                DiscountTotalUsd = pricing.DiscountTotalUsd,
+                DiscountTotalKhr = pricing.DiscountTotalKhr,
+                DiscountTotalUsd = discountTotalUsd,
                 TaxRatePercent = pricing.TaxRatePercent,
-                TaxTotalUsd = pricing.TaxTotalUsd,
-                TotalUsd = pricing.TotalUsd,
-                TotalKhr = totalKhr,
-                ExchangeRateKhrPerUsd = settings.ExchangeRateKhrPerUsd
+                TaxTotalKhr = pricing.TaxTotalKhr,
+                TaxTotalUsd = taxTotalUsd,
+                TotalKhr = pricing.TotalKhr,
+                TotalUsd = totalUsd,
+                ExchangeRateKhrPerUsd = exchangeRate
             };
 
             for (var index = 0; index < draft.Items.Count; index++)
@@ -268,13 +275,13 @@ public static class DbInitializer
                     Sku = productEntity.Sku,
                     Barcode = productEntity.Barcode,
                     Quantity = item.Quantity,
-                    UnitPriceUsd = pricedLine.UnitPriceUsd,
-                    LineTotalUsd = pricedLine.LineTotalUsd,
+                    UnitPriceKhr = pricedLine.UnitPriceKhr,
+                    LineTotalKhr = pricedLine.LineTotalKhr,
                     IsTaxable = productEntity.IsTaxable
                 });
             }
 
-            sale.Payment = BuildSeedPayment(draft, pricing.TotalUsd, totalKhr, settings.ExchangeRateKhrPerUsd, rng);
+            sale.Payment = BuildSeedPayment(draft, pricing.TotalKhr, totalUsd, exchangeRate, rng);
             db.Sales.Add(sale);
 
             foreach (var item in draft.Items)
@@ -328,8 +335,8 @@ public static class DbInitializer
 
     private static Payment BuildSeedPayment(
         SampleSaleDraft draft,
-        decimal totalUsd,
         decimal totalKhr,
+        decimal totalUsd,
         decimal exchangeRate,
         Random rng)
     {
@@ -338,6 +345,7 @@ public static class DbInitializer
             Method = draft.Method,
             Status = PaymentStatus.Captured,
             Currency = draft.Currency,
+            AmountKhr = totalKhr,
             AmountUsd = totalUsd,
             ExchangeRateKhrPerUsd = exchangeRate,
             PaidAtUtc = draft.CreatedAtUtc
@@ -361,6 +369,7 @@ public static class DbInitializer
                     payment.AmountTendered = Money.RoundUsd(tendered);
                     payment.ChangeAmount = Money.RoundUsd(tendered - totalUsd);
                     payment.ChangeAmountUsd = payment.ChangeAmount;
+                    payment.ChangeAmountKhr = Money.ToKhr(payment.ChangeAmount, exchangeRate);
                 }
 
                 break;
@@ -373,6 +382,7 @@ public static class DbInitializer
                     tendered = Math.Max(tendered, totalKhr);
                     payment.AmountTendered = tendered;
                     payment.ChangeAmount = tendered - totalKhr;
+                    payment.ChangeAmountKhr = payment.ChangeAmount;
                     payment.ChangeAmountUsd = Money.ToUsd(payment.ChangeAmount, exchangeRate);
                 }
 
@@ -423,20 +433,20 @@ public static class DbInitializer
                 var methodRoll = rng.Next(0, 100);
                 PaymentMethod method;
                 CurrencyCode currency;
-                if (methodRoll < 45)
-                {
-                    method = PaymentMethod.Cash;
-                    currency = CurrencyCode.Usd;
-                }
-                else if (methodRoll < 58)
+                if (methodRoll < 38)
                 {
                     method = PaymentMethod.Cash;
                     currency = CurrencyCode.Khr;
                 }
+                else if (methodRoll < 50)
+                {
+                    method = PaymentMethod.Cash;
+                    currency = CurrencyCode.Usd;
+                }
                 else if (methodRoll < 86)
                 {
                     method = PaymentMethod.Khqr;
-                    currency = rng.NextDouble() < 0.7 ? CurrencyCode.Usd : CurrencyCode.Khr;
+                    currency = rng.NextDouble() < 0.7 ? CurrencyCode.Khr : CurrencyCode.Usd;
                 }
                 else
                 {
@@ -476,32 +486,32 @@ public static class DbInitializer
 
     private static readonly SeedProduct[] SeedProducts =
     [
-        new("Angkor Purified Water 1.5L", "BEV-WTR-15", "8850001000011", "Beverages", 0.75m, 0.45m, true, 48, 12),
-        new("Koh Ker Coconut Water 1L", "BEV-COC-10", "8850001000028", "Beverages", 2.20m, 1.45m, true, 18, 6),
-        new("Iced Lemon Tea 500ml", "BEV-ICE-50", "8850001000035", "Beverages", 0.90m, 0.55m, true, 36, 10),
-        new("Khmer Black Coffee 250ml", "BEV-COF-25", "8850001000042", "Beverages", 1.10m, 0.68m, true, 24, 8),
-        new("Soy Milk 300ml", "BEV-SOY-30", "8850001000059", "Beverages", 0.80m, 0.50m, true, 30, 10),
-        new("Sting Energy Drink 330ml", "BEV-ENE-33", "8850001000066", "Beverages", 0.85m, 0.52m, true, 7, 10),
-        new("Banana Chips 100g", "SNK-BAN-100", "8850001000073", "Snacks", 1.25m, 0.72m, true, 22, 8),
-        new("Rice Crackers 150g", "SNK-RIC-150", "8850001000080", "Snacks", 1.10m, 0.65m, true, 16, 6),
-        new("Chocolate Wafer 90g", "SNK-WAF-090", "8850001000097", "Snacks", 1.00m, 0.58m, true, 28, 10),
-        new("Roasted Cashews 160g", "SNK-CAS-160", "8850001000103", "Snacks", 3.80m, 2.55m, true, 5, 6),
-        new("Instant Noodles 5-pack", "SNK-NDL-005", "8850001000110", "Snacks", 2.75m, 1.90m, true, 19, 8),
-        new("Jasmine Rice 5kg", "GRO-RIC-005", "8850001000127", "Groceries", 6.50m, 5.10m, true, 14, 4),
-        new("Fish Sauce 500ml", "GRO-FSH-500", "8850001000134", "Groceries", 1.40m, 0.88m, true, 20, 6),
-        new("Palm Sugar 500g", "GRO-SUG-500", "8850001000141", "Groceries", 1.80m, 1.15m, true, 12, 5),
-        new("Cooking Oil 1L", "GRO-OIL-001", "8850001000158", "Groceries", 2.30m, 1.62m, true, 17, 6),
-        new("Sweet Chili Sauce 435ml", "GRO-CHL-435", "8850001000165", "Groceries", 1.90m, 1.20m, true, 11, 5),
-        new("Canned Sardines 155g", "GRO-SAR-155", "8850001000172", "Groceries", 0.95m, 0.60m, true, 0, 8),
-        new("Laundry Detergent 1kg", "HOU-LAU-001", "8850001000189", "Household", 3.20m, 2.20m, true, 15, 5),
-        new("Dishwashing Liquid 500ml", "HOU-DSH-500", "8850001000196", "Household", 1.60m, 0.98m, true, 9, 6),
-        new("Toilet Tissue 10 rolls", "HOU-TIS-010", "8850001000202", "Household", 3.50m, 2.35m, true, 8, 4),
-        new("Garbage Bags 30 pcs", "HOU-GAR-030", "8850001000219", "Household", 2.10m, 1.25m, true, 13, 5),
-        new("Herbal Toothpaste 140g", "PER-TOO-140", "8850001000226", "Personal Care", 1.75m, 1.05m, true, 21, 7),
-        new("Bath Soap 100g", "PER-SOAP-100", "8850001000233", "Personal Care", 0.95m, 0.55m, true, 0, 8),
-        new("Shampoo 320ml", "PER-SHA-320", "8850001000240", "Personal Care", 3.60m, 2.30m, true, 6, 6),
-        new("Farm Eggs 10 pcs", "FRS-EGG-010", "8850001000257", "Fresh", 2.40m, 1.85m, false, 16, 6),
-        new("Ripe Bananas 1kg", "FRS-BAN-001", "8850001000264", "Fresh", 1.30m, 0.85m, false, 10, 4)
+        new("Angkor Purified Water 1.5L", "BEV-WTR-15", "8850001000011", "Beverages", 3000m, 1800m, true, 48, 12),
+        new("Koh Ker Coconut Water 1L", "BEV-COC-10", "8850001000028", "Beverages", 9000m, 6000m, true, 18, 6),
+        new("Iced Lemon Tea 500ml", "BEV-ICE-50", "8850001000035", "Beverages", 3500m, 2200m, true, 36, 10),
+        new("Khmer Black Coffee 250ml", "BEV-COF-25", "8850001000042", "Beverages", 4500m, 2800m, true, 24, 8),
+        new("Soy Milk 300ml", "BEV-SOY-30", "8850001000059", "Beverages", 3500m, 2000m, true, 30, 10),
+        new("Sting Energy Drink 330ml", "BEV-ENE-33", "8850001000066", "Beverages", 3500m, 2100m, true, 7, 10),
+        new("Banana Chips 100g", "SNK-BAN-100", "8850001000073", "Snacks", 5000m, 3000m, true, 22, 8),
+        new("Rice Crackers 150g", "SNK-RIC-150", "8850001000080", "Snacks", 4500m, 2700m, true, 16, 6),
+        new("Chocolate Wafer 90g", "SNK-WAF-090", "8850001000097", "Snacks", 4000m, 2400m, true, 28, 10),
+        new("Roasted Cashews 160g", "SNK-CAS-160", "8850001000103", "Snacks", 15500m, 10500m, true, 5, 6),
+        new("Instant Noodles 5-pack", "SNK-NDL-005", "8850001000110", "Snacks", 11000m, 7500m, true, 19, 8),
+        new("Jasmine Rice 5kg", "GRO-RIC-005", "8850001000127", "Groceries", 26500m, 21000m, true, 14, 4),
+        new("Fish Sauce 500ml", "GRO-FSH-500", "8850001000134", "Groceries", 5500m, 3600m, true, 20, 6),
+        new("Palm Sugar 500g", "GRO-SUG-500", "8850001000141", "Groceries", 7500m, 4700m, true, 12, 5),
+        new("Cooking Oil 1L", "GRO-OIL-001", "8850001000158", "Groceries", 9500m, 6500m, true, 17, 6),
+        new("Sweet Chili Sauce 435ml", "GRO-CHL-435", "8850001000165", "Groceries", 8000m, 5000m, true, 11, 5),
+        new("Canned Sardines 155g", "GRO-SAR-155", "8850001000172", "Groceries", 4000m, 2500m, true, 0, 8),
+        new("Laundry Detergent 1kg", "HOU-LAU-001", "8850001000189", "Household", 13000m, 9000m, true, 15, 5),
+        new("Dishwashing Liquid 500ml", "HOU-DSH-500", "8850001000196", "Household", 6500m, 4000m, true, 9, 6),
+        new("Toilet Tissue 10 rolls", "HOU-TIS-010", "8850001000202", "Household", 14500m, 9500m, true, 8, 4),
+        new("Garbage Bags 30 pcs", "HOU-GAR-030", "8850001000219", "Household", 8500m, 5000m, true, 13, 5),
+        new("Herbal Toothpaste 140g", "PER-TOO-140", "8850001000226", "Personal Care", 7000m, 4200m, true, 21, 7),
+        new("Bath Soap 100g", "PER-SOAP-100", "8850001000233", "Personal Care", 4000m, 2200m, true, 0, 8),
+        new("Shampoo 320ml", "PER-SHA-320", "8850001000240", "Personal Care", 14500m, 9000m, true, 6, 6),
+        new("Farm Eggs 10 pcs", "FRS-EGG-010", "8850001000257", "Fresh", 10000m, 7500m, false, 16, 6),
+        new("Ripe Bananas 1kg", "FRS-BAN-001", "8850001000264", "Fresh", 5500m, 3500m, false, 10, 4)
     ];
 
     private sealed record SeedProduct(

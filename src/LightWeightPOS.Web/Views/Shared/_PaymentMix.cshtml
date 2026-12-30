@@ -1,6 +1,7 @@
 @model IReadOnlyList<PaymentMixRow>
 @{
     var period = ViewData["ReportPeriod"] as string ?? "the selected period";
+    var totalKhr = Model.Sum(row => row.TotalKhr);
     var totalUsd = Model.Sum(row => row.TotalUsd);
     var totalCount = Model.Sum(row => row.Count);
     string MethodIcon(PaymentMethod method) => method switch
@@ -16,7 +17,7 @@
         <div>
             <p class="eyebrow">Tender mix</p>
             <h2 id="payment-mix-heading">Payment methods</h2>
-            <p class="card-subtitle">@Display.Number(totalCount) sales · @Display.Usd(totalUsd) collected for @period.</p>
+            <p class="card-subtitle">@Display.Number(totalCount) sales · @Display.Khr(totalKhr) (≈ @Display.Usd(totalUsd)) collected for @period.</p>
         </div>
     </div>
 
@@ -33,7 +34,7 @@
         <ul class="mix-list">
             @foreach (var row in Model)
             {
-                var share = totalUsd > 0m ? Math.Round(row.TotalUsd * 100m / totalUsd, 1) : 0m;
+                var share = totalKhr > 0m ? Math.Round(row.TotalKhr * 100m / totalKhr, 1) : 0m;
                 <li class="mix-row">
                     <span class="mix-icon mix-icon-@row.Method.ToString().ToLowerInvariant()">
                         @await Html.PartialAsync("_Icon", MethodIcon(row.Method))
@@ -41,16 +42,16 @@
                     <div class="mix-body">
                         <div class="mix-top">
                             <strong>@Display.PaymentMethodLabel(row.Method)</strong>
-                            <span class="mix-total">@Display.Usd(row.TotalUsd)</span>
+                            <span class="mix-total">@Display.Khr(row.TotalKhr)</span>
                         </div>
                         <div class="mix-track" role="img" aria-label="@($"{Display.PaymentMethodLabel(row.Method)}: {share.ToString("0.#", CultureInfo.InvariantCulture)}% of collected sales, {row.Count} sales")">
                             <span class="mix-fill mix-fill-@row.Method.ToString().ToLowerInvariant()" style="width: @share.ToString("0.#", CultureInfo.InvariantCulture)%"></span>
                         </div>
                         <div class="mix-meta">
-                            <span>@Display.Number(row.Count) @(row.Count == 1 ? "sale" : "sales") · @share.ToString("0.#", CultureInfo.InvariantCulture)% of value</span>
+                            <span>@Display.Number(row.Count) @(row.Count == 1 ? "sale" : "sales") · @share.ToString("0.#", CultureInfo.InvariantCulture)% of value · ≈ @Display.Usd(row.TotalUsd)</span>
                             @if (row.Method == PaymentMethod.Cash)
                             {
-                                <span>@row.CashUsdCount USD · @row.CashKhrCount KHR</span>
+                                <span>@row.CashKhrCount KHR · @row.CashUsdCount USD</span>
                             }
                             else if (row.Method == PaymentMethod.Khqr)
                             {

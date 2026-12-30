@@ -12,6 +12,7 @@ namespace LightWeightPOS.Application.Reports;
 /// <summary>
 /// Read-only analytics. Sales are loaded for the requested local-date window and grouped in
 /// memory so business dates always follow the store's time zone, including month boundaries.
+/// KHR is the base currency; USD figures are the equivalents captured on each sale.
 /// This is sized for a neighborhood mart (tens of thousands of sales per year); for very large
 /// datasets the same shapes can be moved to indexed views or SQL aggregates.
 /// </summary>
@@ -50,15 +51,25 @@ public sealed class ReportService
         var todaySales = localSales.Where(s => s.LocalTime.Date == localToday).ToList();
         var monthSales = localSales.Where(s => s.LocalTime >= monthStart && s.LocalTime < nextMonthStart).ToList();
 
+        var monthTotalKhr = Money.RoundKhr(monthSales.Sum(s => s.Sale.TotalKhr));
+        var monthTotalUsd = Money.RoundUsd(monthSales.Sum(s => s.Sale.TotalUsd));
+        var monthCount = monthSales.Count;
+
         var kpis = new DashboardKpis(
+            Money.RoundKhr(todaySales.Sum(s => s.Sale.TotalKhr)),
             Money.RoundUsd(todaySales.Sum(s => s.Sale.TotalUsd)),
             todaySales.Count,
+            Money.RoundKhr(monthSales.Sum(s => s.Sale.SubtotalKhr)),
             Money.RoundUsd(monthSales.Sum(s => s.Sale.SubtotalUsd)),
+            Money.RoundKhr(monthSales.Sum(s => s.Sale.DiscountTotalKhr)),
             Money.RoundUsd(monthSales.Sum(s => s.Sale.DiscountTotalUsd)),
+            Money.RoundKhr(monthSales.Sum(s => s.Sale.TaxTotalKhr)),
             Money.RoundUsd(monthSales.Sum(s => s.Sale.TaxTotalUsd)),
-            Money.RoundUsd(monthSales.Sum(s => s.Sale.TotalUsd)),
-            monthSales.Count,
-            monthSales.Count == 0 ? 0m : Money.RoundUsd(monthSales.Sum(s => s.Sale.TotalUsd) / monthSales.Count));
+            monthTotalKhr,
+            monthTotalUsd,
+            monthCount,
+            monthCount == 0 ? 0m : Money.RoundKhr(monthTotalKhr / monthCount),
+            monthCount == 0 ? 0m : Money.RoundUsd(monthTotalUsd / monthCount));
 
         var dailySales = new List<DailySalesPoint>(14);
         for (var i = 0; i < 14; i++)
@@ -68,7 +79,9 @@ public sealed class ReportService
             dailySales.Add(new DailySalesPoint(
                 day,
                 day.ToString("ddd d", CultureInfo.InvariantCulture),
+                Money.RoundKhr(daySales.Sum(s => s.Sale.TotalKhr)),
                 Money.RoundUsd(daySales.Sum(s => s.Sale.TotalUsd)),
+                Money.RoundKhr(daySales.Sum(s => s.Sale.SubtotalKhr)),
                 Money.RoundUsd(daySales.Sum(s => s.Sale.SubtotalUsd)),
                 daySales.Count));
         }
@@ -83,6 +96,7 @@ public sealed class ReportService
                 month.Year,
                 month.Month,
                 month.ToString("MMM yy", CultureInfo.InvariantCulture),
+                Money.RoundKhr(monthGroup.Sum(s => s.Sale.TotalKhr)),
                 Money.RoundUsd(monthGroup.Sum(s => s.Sale.TotalUsd)),
                 monthGroup.Count));
         }
@@ -129,27 +143,38 @@ public sealed class ReportService
         for (var day = fromLocal; day <= toLocal; day = day.AddDays(1))
         {
             var daySales = localSales.Where(s => s.LocalTime.Date == day).ToList();
-            var gross = Money.RoundUsd(daySales.Sum(s => s.Sale.SubtotalUsd));
-            var discount = Money.RoundUsd(daySales.Sum(s => s.Sale.DiscountTotalUsd));
-            var tax = Money.RoundUsd(daySales.Sum(s => s.Sale.TaxTotalUsd));
-            var total = Money.RoundUsd(daySales.Sum(s => s.Sale.TotalUsd));
+            var grossKhr = Money.RoundKhr(daySales.Sum(s => s.Sale.SubtotalKhr));
+            var grossUsd = Money.RoundUsd(daySales.Sum(s => s.Sale.SubtotalUsd));
+            var discountKhr = Money.RoundKhr(daySales.Sum(s => s.Sale.DiscountTotalKhr));
+            var discountUsd = Money.RoundUsd(daySales.Sum(s => s.Sale.DiscountTotalUsd));
+            var taxKhr = Money.RoundKhr(daySales.Sum(s => s.Sale.TaxTotalKhr));
+            var taxUsd = Money.RoundUsd(daySales.Sum(s => s.Sale.TaxTotalUsd));
+            var totalKhr = Money.RoundKhr(daySales.Sum(s => s.Sale.TotalKhr));
+            var totalUsd = Money.RoundUsd(daySales.Sum(s => s.Sale.TotalUsd));
             dailyRows.Add(new DailyRangeRow(
                 day,
                 day.ToString("dd MMM yyyy", CultureInfo.InvariantCulture),
                 day.ToString("ddd", CultureInfo.InvariantCulture),
                 daySales.Count,
-                gross,
-                discount,
-                Money.RoundUsd(gross - discount),
-                tax,
-                total));
+                grossKhr,
+                grossUsd,
+                discountKhr,
+                discountUsd,
+                Money.RoundKhr(grossKhr - discountKhr),
+                Money.RoundUsd(grossUsd - discountUsd),
+                taxKhr,
+                taxUsd,
+                totalKhr,
+                totalUsd));
         }
 
         var entities = localSales.Select(s => s.Sale).ToList();
-        var grossSales = Money.RoundUsd(entities.Sum(s => s.SubtotalUsd));
-        var discounts = Money.RoundUsd(entities.Sum(s => s.DiscountTotalUsd));
-        var netSales = Money.RoundUsd(grossSales - discounts);
-        var totalCollected = Money.RoundUsd(entities.Sum(s => s.TotalUsd));
+        var grossSalesKhr = Money.RoundKhr(entities.Sum(s => s.SubtotalKhr));
+        var grossSalesUsd = Money.RoundUsd(entities.Sum(s => s.SubtotalUsd));
+        var discountsKhr = Money.RoundKhr(entities.Sum(s => s.DiscountTotalKhr));
+        var discountsUsd = Money.RoundUsd(entities.Sum(s => s.DiscountTotalUsd));
+        var totalCollectedKhr = Money.RoundKhr(entities.Sum(s => s.TotalKhr));
+        var totalCollectedUsd = Money.RoundUsd(entities.Sum(s => s.TotalUsd));
         var (lowStock, outOfStock) = await GetStockAlertCountsAsync(cancellationToken);
 
         return new RangeReport
@@ -159,12 +184,18 @@ public sealed class ReportService
             FromLabel = fromLocal.ToString("dd MMM yyyy", CultureInfo.InvariantCulture),
             ToLabel = toLocal.ToString("dd MMM yyyy", CultureInfo.InvariantCulture),
             Transactions = entities.Count,
-            GrossSalesUsd = grossSales,
-            DiscountsUsd = discounts,
-            NetSalesUsd = netSales,
+            GrossSalesKhr = grossSalesKhr,
+            GrossSalesUsd = grossSalesUsd,
+            DiscountsKhr = discountsKhr,
+            DiscountsUsd = discountsUsd,
+            NetSalesKhr = Money.RoundKhr(grossSalesKhr - discountsKhr),
+            NetSalesUsd = Money.RoundUsd(grossSalesUsd - discountsUsd),
+            TaxKhr = Money.RoundKhr(entities.Sum(s => s.TaxTotalKhr)),
             TaxUsd = Money.RoundUsd(entities.Sum(s => s.TaxTotalUsd)),
-            TotalCollectedUsd = totalCollected,
-            AverageSaleUsd = entities.Count == 0 ? 0m : Money.RoundUsd(totalCollected / entities.Count),
+            TotalCollectedKhr = totalCollectedKhr,
+            TotalCollectedUsd = totalCollectedUsd,
+            AverageSaleKhr = entities.Count == 0 ? 0m : Money.RoundKhr(totalCollectedKhr / entities.Count),
+            AverageSaleUsd = entities.Count == 0 ? 0m : Money.RoundUsd(totalCollectedUsd / entities.Count),
             DailyRows = dailyRows,
             TopItems = BuildTopItems(entities),
             PaymentMix = BuildPaymentMix(entities),
@@ -196,8 +227,9 @@ public sealed class ReportService
                 g.Key.ProductName,
                 g.Key.Sku,
                 g.Sum(i => i.Quantity),
-                Money.RoundUsd(g.Sum(i => i.LineTotalUsd))))
-            .OrderByDescending(i => i.GrossSalesUsd)
+                Money.RoundKhr(g.Sum(i => i.LineTotalKhr)),
+                Money.RoundUsd(g.Sum(i => i.LineTotalKhr) / g.First().Sale.ExchangeRateKhrPerUsd)))
+            .OrderByDescending(i => i.GrossSalesKhr)
             .ThenByDescending(i => i.QuantitySold)
             .ThenBy(i => i.Name)
             .Take(10)
@@ -205,18 +237,19 @@ public sealed class ReportService
 
     private static IReadOnlyList<PaymentMixRow> BuildPaymentMix(IEnumerable<Sale> sales)
     {
-        var payments = sales.Where(s => s.Payment is not null).Select(s => s.Payment!).ToList();
+        var payments = sales.Where(s => s.Payment is not null).Select(s => (s.Payment!, s.ExchangeRateKhrPerUsd)).ToList();
         var rows = new List<PaymentMixRow>(3);
 
         foreach (var method in new[] { PaymentMethod.Cash, PaymentMethod.Khqr, PaymentMethod.Card })
         {
-            var matching = payments.Where(p => p.Method == method).ToList();
+            var matching = payments.Where(p => p.Item1.Method == method).ToList();
             rows.Add(new PaymentMixRow(
                 method,
                 matching.Count,
-                Money.RoundUsd(matching.Sum(p => p.AmountUsd)),
-                matching.Count(p => p.Method == PaymentMethod.Cash && p.Currency == CurrencyCode.Usd),
-                matching.Count(p => p.Method == PaymentMethod.Cash && p.Currency == CurrencyCode.Khr)));
+                Money.RoundKhr(matching.Sum(p => p.Item1.AmountKhr)),
+                Money.RoundUsd(matching.Sum(p => p.Item1.AmountUsd)),
+                matching.Count(p => p.Item1.Method == PaymentMethod.Cash && p.Item1.Currency == CurrencyCode.Usd),
+                matching.Count(p => p.Item1.Method == PaymentMethod.Cash && p.Item1.Currency == CurrencyCode.Khr)));
         }
 
         return rows;

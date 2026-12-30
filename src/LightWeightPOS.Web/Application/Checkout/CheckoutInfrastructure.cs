@@ -3,6 +3,7 @@ using LightWeightPOS.Application.Common;
 using LightWeightPOS.Infrastructure.Data;
 using LightWeightPOS.Infrastructure.Options;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Options;
 
 namespace LightWeightPOS.Application.Checkout;
@@ -62,15 +63,35 @@ public sealed class SqlReceiptNumberGenerator : IReceiptNumberGenerator
 
     public async Task<string> NextAsync(DateTime utcNow, string receiptPrefix, CancellationToken cancellationToken = default)
     {
-        // Sequence names cannot be parameterized, so the SQL text is assembled from a code constant only.
-        const string sequenceSql = "SELECT NEXT VALUE FOR dbo.[ReceiptNumberSequence] AS [Value]";
-        var sequenceValue = await _db.Database
-            .SqlQueryRaw<long>(sequenceSql)
-            .SingleAsync(cancellationToken);
+        // NEXT VALUE FOR is not allowed inside a derived table/subquery, which is how EF wraps
+        // SqlQueryRaw results (SELECT TOP(2) ... FROM (...)), so execute it as a scalar command on
+        // the current connection/transaction instead.
+        const string sequenceSql = "SELECT NEXT VALUE FOR dbo.[ReceiptNumberSequence]";
+        var connection = _db.Database.GetDbConnection();
+        var shouldClose = connection.State != ConnectionState.Open;
+        if (shouldClose)
+        {
+            await connection.OpenAsync(cancellationToken);
+        }
 
-        var timeZone = TimeZoneHelper.Resolve(_storeOptions.TimeZoneId);
-        var localDate = TimeZoneHelper.ToLocal(utcNow, timeZone);
-        var prefix = Settings.StoreSettingsDefaults.NormalizePrefix(receiptPrefix);
-        return $"{prefix}-{localDate:yyyyMMdd}-{sequenceValue:000000}";
+        try
+        {
+            await using var command = connection.CreateCommand();
+            command.CommandText = sequenceSql;
+            command.Transaction = _db.Database.CurrentTransaction?.GetDbTransaction();
+            var scalar = await command.ExecuteScalarAsync(cancellationToken);
+            var sequenceValue = Convert.ToInt64(scalar);
+            var timeZone = TimeZoneHelper.Resolve(_storeOptions.TimeZoneId);
+            var localDate = TimeZoneHelper.ToLocal(utcNow, timeZone);
+            var prefix = Settings.StoreSettingsDefaults.NormalizePrefix(receiptPrefix);
+            return $"{prefix}-{localDate:yyyyMMdd}-{sequenceValue:000000}";
+        }
+        finally
+        {
+            if (shouldClose && connection.State == ConnectionState.Open)
+            {
+                await connection.CloseAsync();
+            }
+        }
     }
 }

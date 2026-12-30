@@ -31,8 +31,8 @@ public sealed class ProductConfiguration : IEntityTypeConfiguration<Product>
         builder.Property(p => p.Sku).HasMaxLength(32).IsRequired();
         builder.Property(p => p.Barcode).HasMaxLength(32).IsRequired();
 
-        builder.Property(p => p.UnitPrice).HasPrecision(18, 2).IsRequired();
-        builder.Property(p => p.CostPrice).HasPrecision(18, 2).IsRequired();
+        builder.Property(p => p.UnitPrice).HasPrecision(18, 0).IsRequired();
+        builder.Property(p => p.CostPrice).HasPrecision(18, 0).IsRequired();
         builder.Property(p => p.IsTaxable).HasDefaultValue(true);
         builder.Property(p => p.StockQuantity).IsRequired();
         builder.Property(p => p.ReorderThreshold).IsRequired();

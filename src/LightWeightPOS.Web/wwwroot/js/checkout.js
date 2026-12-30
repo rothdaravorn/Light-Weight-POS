@@ -122,8 +122,8 @@
         quoteLoading: false,
         discountPercent: 0,
         method: "Cash",
-        cashCurrency: "Usd",
-        qrCurrency: "Usd",
+        cashCurrency: "Khr",
+        qrCurrency: "Khr",
         qrPreview: null,
         qrGenerating: false,
         qrSeq: 0,
@@ -450,7 +450,7 @@
             params.set("categoryId", state.categoryId);
         }
         var qs = params.toString();
-        return "/api/catalog/products" + (qs ? "?" + qs : "");
+        return "/api/catalog" + (qs ? "?" + qs : "");
     }
 
     function syncCartProductsFromCatalog(products) {
@@ -626,7 +626,7 @@
         }
         button.title = product.name + " — " + product.sku + " / " + product.barcode;
         button.setAttribute("aria-label",
-            product.name + ", " + formatUsd(product.unitPriceUsd) + ", " +
+            product.name + ", " + formatKhr(product.unitPriceKhr) + ", " +
             (stock <= 0 ? "out of stock" : stock + " in stock") +
             (inCartQty > 0 ? ", " + inCartQty + " in cart" : ""));
 
@@ -640,8 +640,8 @@
         var sku = el("span", "product-sku", product.sku);
 
         var prices = el("span", "product-prices");
-        prices.appendChild(el("span", "product-price-usd", formatUsd(product.unitPriceUsd)));
         prices.appendChild(el("span", "product-price-khr", formatKhr(product.unitPriceKhr)));
+        prices.appendChild(el("span", "product-price-usd", "≈ " + formatUsd(product.unitPriceUsd)));
 
         var foot = el("span", "product-foot");
         var stockText;
@@ -992,8 +992,8 @@
     function buildCartLine(line, quoteItem) {
         var product = line.product;
         var stock = Number(product.stockQuantity) || 0;
-        var unitPrice = quoteItem ? quoteItem.unitPriceUsd : product.unitPriceUsd;
-        var lineTotal = quoteItem ? quoteItem.lineTotalUsd : round2(unitPrice * line.quantity);
+        var unitPrice = quoteItem ? quoteItem.unitPriceKhr : product.unitPriceKhr;
+        var lineTotal = quoteItem ? quoteItem.lineTotalKhr : Math.round(unitPrice * line.quantity);
 
         var li = el("li", "cart-line");
         li.setAttribute("data-product-id", String(product.id));
@@ -1001,7 +1001,7 @@
         var body = el("div", "cart-line-body");
         body.appendChild(el("div", "cart-line-name", product.name));
         body.appendChild(el("div", "cart-line-sku", product.sku + (product.isTaxable ? "" : " · tax exempt")));
-        body.appendChild(el("div", "cart-line-unit", formatUsd(unitPrice) + " each"));
+        body.appendChild(el("div", "cart-line-unit", formatKhr(unitPrice) + " each"));
 
         var controls = el("div", "cart-line-controls");
         var stepper = el("div", "qty-stepper");
@@ -1038,7 +1038,7 @@
         li.appendChild(body);
 
         var side = el("div");
-        side.appendChild(el("div", "cart-line-total", formatUsd(lineTotal)));
+        side.appendChild(el("div", "cart-line-total", formatKhr(lineTotal)));
 
         var remove = document.createElement("button");
         remove.type = "button";
@@ -1067,12 +1067,12 @@
             }
             var totalEl = lineEl.querySelector(".cart-line-total");
             if (totalEl) {
-                totalEl.textContent = formatUsd(quoteItem.lineTotalUsd);
+                totalEl.textContent = formatKhr(quoteItem.lineTotalKhr);
             }
             var unitEl = lineEl.querySelector(".cart-line-unit");
             if (unitEl) {
                 var taxNote = quoteItem.isTaxable ? "" : " · tax exempt";
-                unitEl.textContent = formatUsd(quoteItem.unitPriceUsd) + " each" + taxNote;
+                unitEl.textContent = formatKhr(quoteItem.unitPriceKhr) + " each" + taxNote;
             }
         });
     }
@@ -1179,11 +1179,13 @@
             var line = state.cart.get(item.productId);
             if (line) {
                 line.product.stockQuantity = item.stockQuantity;
+                line.product.unitPriceKhr = item.unitPriceKhr;
                 line.product.unitPriceUsd = item.unitPriceUsd;
             }
             var product = state.catalog.products.find(function (p) { return p.id === item.productId; });
             if (product) {
                 product.stockQuantity = item.stockQuantity;
+                product.unitPriceKhr = item.unitPriceKhr;
                 product.unitPriceUsd = item.unitPriceUsd;
                 product.stockStatus = computeStockStatus(item.stockQuantity, product.reorderThreshold);
             }
@@ -1199,17 +1201,17 @@
         var fresh = isQuoteFresh();
         if (fresh) {
             var quote = state.quote;
-            summarySubtotal.textContent = formatUsd(quote.subtotalUsd);
+            summarySubtotal.textContent = formatKhr(quote.subtotalKhr);
             if (summaryDiscount) {
-                summaryDiscount.textContent = formatUsd(quote.discountTotalUsd) + " off";
+                summaryDiscount.textContent = formatKhr(quote.discountTotalKhr) + " off";
             }
-            summaryTax.textContent = formatUsd(quote.taxTotalUsd);
+            summaryTax.textContent = formatKhr(quote.taxTotalKhr);
             if (summaryTaxRate) {
                 summaryTaxRate.textContent = formatPercent(quote.taxRatePercent) + "% on taxable items";
             }
-            summaryTotalUsd.textContent = formatUsd(quote.totalUsd);
             summaryTotalKhr.textContent = formatKhr(quote.totalKhr);
-            completeTotal.textContent = formatUsd(quote.totalUsd) + " · " + formatKhr(quote.totalKhr);
+            summaryTotalUsd.textContent = "≈ " + formatUsd(quote.totalUsd);
+            completeTotal.textContent = formatKhr(quote.totalKhr) + " · ≈ " + formatUsd(quote.totalUsd);
         } else if (hasItems) {
             summarySubtotal.textContent = "…";
             summaryDiscount.textContent = "…";
@@ -1523,7 +1525,12 @@
             tenderField.classList.add("is-short");
             return;
         }
-        cashChange.textContent = formatUsd((centsTender - centsDue) / 100);
+        var changeUsd = (centsTender - centsDue) / 100;
+        cashChange.textContent = formatUsd(changeUsd);
+        if (changeUsd > 0) {
+            cashChangeUsdNote.textContent = "≈ " + formatKhr(changeUsd * config.exchangeRate) + " at " + formatNumber(config.exchangeRate) + " KHR/USD";
+            cashChangeUsdNote.hidden = false;
+        }
     }
 
     cashTendered.addEventListener("input", function () {
@@ -2186,7 +2193,7 @@
     function populateSuccess(result) {
         var payment = result.payment || {};
         successReceipt.textContent = result.receiptNumber || "—";
-        successTotal.textContent = formatUsd(result.totalUsd) + " · " + formatKhr(result.totalKhr);
+        successTotal.textContent = formatKhr(result.totalKhr) + " · ≈ " + formatUsd(result.totalUsd);
         successMethod.textContent = methodLabel(payment.method) + " · " + (payment.currency === "Khr" ? "KHR" : "USD");
 
         if (payment.method === "Cash") {
@@ -2197,6 +2204,8 @@
             var changeText = formatMoney(payment.changeAmount, payment.currency);
             if (payment.currency === "Khr" && payment.changeAmountUsd > 0) {
                 changeText += " (≈ " + formatUsd(payment.changeAmountUsd) + ")";
+            } else if (payment.currency === "Usd" && payment.changeAmountKhr > 0) {
+                changeText += " (≈ " + formatKhr(payment.changeAmountKhr) + ")";
             }
             successChange.textContent = changeText;
         } else if (payment.method === "Khqr") {
@@ -2244,8 +2253,8 @@
 
         if (resetPayment) {
             state.method = "Cash";
-            state.cashCurrency = "Usd";
-            state.qrCurrency = "Usd";
+            state.cashCurrency = "Khr";
+            state.qrCurrency = "Khr";
         }
 
         renderPaymentUi();

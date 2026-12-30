@@ -66,8 +66,8 @@
                 <tr>
                     <th scope="col">Item</th>
                     <th scope="col" class="num">Qty</th>
-                    <th scope="col" class="num">Unit</th>
-                    <th scope="col" class="num">Amount</th>
+                    <th scope="col" class="num">Unit (KHR)</th>
+                    <th scope="col" class="num">Amount (KHR)</th>
                 </tr>
             </thead>
             <tbody>
@@ -79,8 +79,8 @@
                             <small class="receipt-item-sku">@item.Sku@(item.IsTaxable ? string.Empty : " · tax exempt")</small>
                         </td>
                         <td class="num">@item.Quantity</td>
-                        <td class="num">@item.UnitPriceUsd.ToString("0.00", CultureInfo.InvariantCulture)</td>
-                        <td class="num">@item.LineTotalUsd.ToString("0.00", CultureInfo.InvariantCulture)</td>
+                        <td class="num">@Display.Number(item.UnitPriceKhr)</td>
+                        <td class="num">@Display.Number(item.LineTotalKhr)</td>
                     </tr>
                 }
             </tbody>
@@ -89,17 +89,17 @@
         <div class="receipt-rule" aria-hidden="true"></div>
 
         <dl class="receipt-totals">
-            <div><dt>Subtotal</dt><dd>@Display.Usd(Model.SubtotalUsd)</dd></div>
-            @if (Model.DiscountTotalUsd > 0m || Model.DiscountPercent > 0m)
+            <div><dt>Subtotal</dt><dd>@Display.Khr(Model.SubtotalKhr)</dd></div>
+            @if (Model.DiscountTotalKhr > 0m || Model.DiscountPercent > 0m)
             {
                 <div class="receipt-discount">
                     <dt>Discount (@Model.DiscountPercent.ToString("0.##", CultureInfo.InvariantCulture)%)</dt>
-                    <dd>−@Display.Usd(Model.DiscountTotalUsd)</dd>
+                    <dd>−@Display.Khr(Model.DiscountTotalKhr)</dd>
                 </div>
             }
-            <div><dt>Tax (@Model.TaxRatePercent.ToString("0.##", CultureInfo.InvariantCulture)%)</dt><dd>@Display.Usd(Model.TaxTotalUsd)</dd></div>
-            <div class="receipt-grand-total"><dt>Total</dt><dd>@Display.Usd(Model.TotalUsd)</dd></div>
-            <div class="receipt-khr"><dt>Total in KHR</dt><dd>@Display.Khr(Model.TotalKhr)</dd></div>
+            <div><dt>Tax (@Model.TaxRatePercent.ToString("0.##", CultureInfo.InvariantCulture)%)</dt><dd>@Display.Khr(Model.TaxTotalKhr)</dd></div>
+            <div class="receipt-grand-total"><dt>Total</dt><dd>@Display.Khr(Model.TotalKhr)</dd></div>
+            <div class="receipt-khr"><dt>Total in USD</dt><dd>@Display.Usd(Model.TotalUsd)</dd></div>
             <div class="receipt-rate"><dt>Exchange rate</dt><dd>1 USD = @Display.Number(Model.ExchangeRateKhrPerUsd) KHR</dd></div>
         </dl>
 
@@ -119,12 +119,20 @@
             {
                 <div><dt>In USD</dt><dd>@Display.Usd(Money.ToUsd(payment.AmountTendered, payment.ExchangeRateKhrPerUsd))</dd></div>
             }
+            @if (payment.Currency == CurrencyCode.Usd && payment.Method == PaymentMethod.Cash)
+            {
+                <div><dt>In KHR</dt><dd>@Display.Khr(Money.ToKhr(payment.AmountTendered, payment.ExchangeRateKhrPerUsd))</dd></div>
+            }
             @if (payment.Method == PaymentMethod.Cash)
             {
                 <div class="receipt-change"><dt>Change</dt><dd>@Display.Money(payment.ChangeAmount, payment.Currency)</dd></div>
                 @if (payment.Currency == CurrencyCode.Khr && payment.ChangeAmountUsd > 0m)
                 {
                     <div class="receipt-rate"><dt>Change in USD (approx.)</dt><dd>@Display.Usd(payment.ChangeAmountUsd)</dd></div>
+                }
+                @if (payment.Currency == CurrencyCode.Usd && payment.ChangeAmountKhr > 0m)
+                {
+                    <div class="receipt-rate"><dt>Change in KHR (approx.)</dt><dd>@Display.Khr(payment.ChangeAmountKhr)</dd></div>
                 }
             }
             <div><dt>Paid at</dt><dd>@payment.PaidAtLocal</dd></div>
@@ -136,7 +144,7 @@
                 <p class="receipt-thanks">@Model.ReceiptFooter</p>
             }
             <p>Keep this receipt for returns and exchanges.</p>
-            <p class="receipt-tech">Prices in USD@(Model.TaxRatePercent > 0m ? " · Tax added to taxable items" : string.Empty) · KHR rounded to whole riel</p>
+            <p class="receipt-tech">Prices in KHR@(Model.TaxRatePercent > 0m ? " · Tax added to taxable items" : string.Empty) · USD equivalents at 1 USD = @Display.Number(Model.ExchangeRateKhrPerUsd) KHR</p>
         </footer>
     </article>
 </div>

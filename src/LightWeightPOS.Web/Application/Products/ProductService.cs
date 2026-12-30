@@ -24,8 +24,8 @@ public sealed record ProductListItem(
     string Sku,
     string Barcode,
     string CategoryName,
-    decimal UnitPriceUsd,
     decimal UnitPriceKhr,
+    decimal UnitPriceUsd,
     bool IsTaxable,
     int StockQuantity,
     int ReorderThreshold,
@@ -40,7 +40,9 @@ public sealed record ProductEditData(
     int CategoryId,
     string CategoryName,
     bool CategoryIsActive,
+    decimal UnitPriceKhr,
     decimal UnitPriceUsd,
+    decimal CostPriceKhr,
     decimal CostPriceUsd,
     bool IsTaxable,
     int StockQuantity,
@@ -54,8 +56,8 @@ public sealed class ProductCommand
     public string Sku { get; set; } = string.Empty;
     public string Barcode { get; set; } = string.Empty;
     public int CategoryId { get; set; }
-    public decimal UnitPriceUsd { get; set; }
-    public decimal CostPriceUsd { get; set; }
+    public decimal UnitPriceKhr { get; set; }
+    public decimal CostPriceKhr { get; set; }
     public bool IsTaxable { get; set; } = true;
     public int StockQuantity { get; set; }
     public int ReorderThreshold { get; set; }
@@ -63,7 +65,7 @@ public sealed class ProductCommand
 
 public sealed partial class ProductService
 {
-    private const decimal MaxMoney = 1_000_000m;
+    private const decimal MaxMoneyKhr = 1_000_000_000m;
     private const int MaxStock = 1_000_000;
 
     private readonly ApplicationDbContext _db;
@@ -147,7 +149,7 @@ public sealed partial class ProductService
             p.Barcode,
             p.CategoryName,
             p.UnitPrice,
-            Money.ToKhr(p.UnitPrice, exchangeRate),
+            Money.ToUsd(p.UnitPrice, exchangeRate),
             p.IsTaxable,
             p.StockQuantity,
             p.ReorderThreshold,
@@ -159,6 +161,7 @@ public sealed partial class ProductService
 
     public async Task<ProductEditData?> GetByIdAsync(int id, CancellationToken cancellationToken = default)
     {
+        var exchangeRate = (await _settings.GetAsync(cancellationToken)).ExchangeRateKhrPerUsd;
         return await _db.Products.AsNoTracking()
             .Where(p => p.Id == id)
             .Select(p => new ProductEditData(
@@ -170,7 +173,9 @@ public sealed partial class ProductService
                 p.Category.Name,
                 p.Category.IsActive,
                 p.UnitPrice,
+                Money.ToUsd(p.UnitPrice, exchangeRate),
                 p.CostPrice,
+                Money.ToUsd(p.CostPrice, exchangeRate),
                 p.IsTaxable,
                 p.StockQuantity,
                 p.ReorderThreshold,
@@ -198,8 +203,8 @@ public sealed partial class ProductService
                     Sku = NormalizeCode(command.Sku),
                     Barcode = NormalizeCode(command.Barcode),
                     CategoryId = command.CategoryId,
-                    UnitPrice = Money.RoundUsd(command.UnitPriceUsd),
-                    CostPrice = Money.RoundUsd(command.CostPriceUsd),
+                    UnitPrice = Money.RoundKhr(command.UnitPriceKhr),
+                    CostPrice = Money.RoundKhr(command.CostPriceKhr),
                     IsTaxable = command.IsTaxable,
                     StockQuantity = command.StockQuantity,
                     ReorderThreshold = command.ReorderThreshold,
@@ -254,8 +259,8 @@ public sealed partial class ProductService
         product.Sku = NormalizeCode(command.Sku);
         product.Barcode = NormalizeCode(command.Barcode);
         product.CategoryId = command.CategoryId;
-        product.UnitPrice = Money.RoundUsd(command.UnitPriceUsd);
-        product.CostPrice = Money.RoundUsd(command.CostPriceUsd);
+        product.UnitPrice = Money.RoundKhr(command.UnitPriceKhr);
+        product.CostPrice = Money.RoundKhr(command.CostPriceKhr);
         product.IsTaxable = command.IsTaxable;
         product.ReorderThreshold = command.ReorderThreshold;
         product.UpdatedAtUtc = _timeProvider.GetUtcNow().UtcDateTime;
@@ -340,14 +345,22 @@ public sealed partial class ProductService
             Add(nameof(command.CategoryId), "Choose an active category.");
         }
 
-        if (command.UnitPriceUsd is <= 0m or > MaxMoney)
+        if (command.UnitPriceKhr is <= 0m or > MaxMoneyKhr)
         {
-            Add(nameof(command.UnitPriceUsd), "Unit price must be greater than 0 and no more than 1,000,000 USD.");
+            Add(nameof(command.UnitPriceKhr), "Unit price must be greater than 0 and no more than 1,000,000,000 KHR.");
+        }
+        else if (command.UnitPriceKhr != decimal.Truncate(command.UnitPriceKhr))
+        {
+            Add(nameof(command.UnitPriceKhr), "Unit price must be in whole riel.");
         }
 
-        if (command.CostPriceUsd is < 0m or > MaxMoney)
+        if (command.CostPriceKhr is < 0m or > MaxMoneyKhr)
         {
-            Add(nameof(command.CostPriceUsd), "Cost must be between 0 and 1,000,000 USD.");
+            Add(nameof(command.CostPriceKhr), "Cost must be between 0 and 1,000,000,000 KHR.");
+        }
+        else if (command.CostPriceKhr != decimal.Truncate(command.CostPriceKhr))
+        {
+            Add(nameof(command.CostPriceKhr), "Cost must be in whole riel.");
         }
 
         if (command.ReorderThreshold is < 0 or > MaxStock)

@@ -90,8 +90,8 @@
     </div>
     <div class="summary-strip-item">
         <span class="stat-label">Matching total</span>
-        <strong>@Display.Usd(Model.Data.TotalMatchingUsd)</strong>
-        <small>Across all matching pages</small>
+        <strong>@Display.Khr(Model.Data.TotalMatchingKhr)</strong>
+        <small>≈ @Display.Usd(Model.Data.TotalMatchingUsd) · across all matching pages</small>
     </div>
     <div class="summary-strip-note">
         @await Html.PartialAsync("_Icon", "info")
@@ -130,8 +130,8 @@
                         }
                         <th scope="col" class="num">Items</th>
                         <th scope="col">Payment</th>
-                        <th scope="col" class="num">Total USD</th>
                         <th scope="col" class="num">Total KHR</th>
+                        <th scope="col" class="num">Total USD</th>
                         <th scope="col" class="col-actions"><span class="sr-only">Receipt</span></th>
                     </tr>
                 </thead>
@@ -154,8 +154,8 @@
                                     <span>@Display.PaymentMethodLabel(sale.PaymentMethod) · @Display.CurrencyLabel(sale.PaymentCurrency)</span>
                                 </span>
                             </td>
-                            <td class="num"><strong>@Display.Usd(sale.TotalUsd)</strong></td>
-                            <td class="num">@Display.Khr(sale.TotalKhr)</td>
+                            <td class="num"><strong>@Display.Khr(sale.TotalKhr)</strong></td>
+                            <td class="num">@Display.Usd(sale.TotalUsd)</td>
                             <td class="col-actions">
                                 <a class="btn btn-sm btn-secondary" asp-action="Details" asp-route-id="@sale.Id">
                                     <span>Receipt</span>

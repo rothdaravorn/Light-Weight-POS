@@ -12,67 +12,67 @@ public sealed class PricingEngineTests
     public void Calculate_TaxableAndExemptLines_AddsTaxOnlyToTaxableSubtotal()
     {
         var result = PricingEngine.Calculate(
-            [Line(1, true, 3.50m, 2), Line(2, false, 2.40m, 1)],
+            [Line(1, true, 3500m, 2), Line(2, false, 2400m, 1)],
             discountPercent: 0m,
             taxRatePercent: 10m);
 
-        Assert.Equal(9.40m, result.SubtotalUsd);
-        Assert.Equal(0m, result.DiscountTotalUsd);
-        Assert.Equal(0.70m, result.TaxTotalUsd);
-        Assert.Equal(10.10m, result.TotalUsd);
-        Assert.Equal(7.00m, result.Lines[0].LineTotalUsd);
-        Assert.Equal(2.40m, result.Lines[1].LineTotalUsd);
+        Assert.Equal(9400m, result.SubtotalKhr);
+        Assert.Equal(0m, result.DiscountTotalKhr);
+        Assert.Equal(700m, result.TaxTotalKhr);
+        Assert.Equal(10100m, result.TotalKhr);
+        Assert.Equal(7000m, result.Lines[0].LineTotalKhr);
+        Assert.Equal(2400m, result.Lines[1].LineTotalKhr);
     }
 
     [Fact]
     public void Calculate_OrderDiscount_ReducesTaxableBaseProportionallyAndRounds()
     {
-        // Subtotal 9.40; 10% discount = 0.94; taxable 7.00 * 0.90 = 6.30; tax 10% = 0.63;
-        // total = 9.40 - 0.94 + 0.63 = 9.09.
+        // Subtotal 9,400; 10% discount = 940; taxable 7,000 * 0.90 = 6,300; tax 10% = 630;
+        // total = 9,400 - 940 + 630 = 9,090.
         var result = PricingEngine.Calculate(
-            [Line(1, true, 3.50m, 2), Line(2, false, 2.40m, 1)],
+            [Line(1, true, 3500m, 2), Line(2, false, 2400m, 1)],
             discountPercent: 10m,
             taxRatePercent: 10m);
 
-        Assert.Equal(9.40m, result.SubtotalUsd);
-        Assert.Equal(0.94m, result.DiscountTotalUsd);
-        Assert.Equal(0.63m, result.TaxTotalUsd);
-        Assert.Equal(9.09m, result.TotalUsd);
+        Assert.Equal(9400m, result.SubtotalKhr);
+        Assert.Equal(940m, result.DiscountTotalKhr);
+        Assert.Equal(630m, result.TaxTotalKhr);
+        Assert.Equal(9090m, result.TotalKhr);
         Assert.Equal(10m, result.DiscountPercent);
         Assert.Equal(10m, result.TaxRatePercent);
     }
 
     [Fact]
-    public void Calculate_UsesAwayFromZeroRoundingForHalfCents()
+    public void Calculate_UsesAwayFromZeroRoundingForHalfRiel()
     {
-        // 0.05 taxable at 10% => 0.005 tax, which rounds away from zero to 0.01.
-        var result = PricingEngine.Calculate([Line(1, true, 0.05m, 1)], 0m, 10m);
+        // 5 KHR taxable at 10% => 0.5 KHR tax, which rounds away from zero to 1 KHR.
+        var result = PricingEngine.Calculate([Line(1, true, 5m, 1)], 0m, 10m);
 
-        Assert.Equal(0.05m, result.SubtotalUsd);
-        Assert.Equal(0.01m, result.TaxTotalUsd);
-        Assert.Equal(0.06m, result.TotalUsd);
+        Assert.Equal(5m, result.SubtotalKhr);
+        Assert.Equal(1m, result.TaxTotalKhr);
+        Assert.Equal(6m, result.TotalKhr);
     }
 
     [Fact]
     public void Calculate_FullDiscount_LeavesZeroTotalAndTax()
     {
-        var result = PricingEngine.Calculate([Line(1, true, 12.99m, 3)], 100m, 10m);
+        var result = PricingEngine.Calculate([Line(1, true, 1299m, 3)], 100m, 10m);
 
-        Assert.Equal(38.97m, result.SubtotalUsd);
-        Assert.Equal(38.97m, result.DiscountTotalUsd);
-        Assert.Equal(0.00m, result.TaxTotalUsd);
-        Assert.Equal(0m, result.TotalUsd);
+        Assert.Equal(3897m, result.SubtotalKhr);
+        Assert.Equal(3897m, result.DiscountTotalKhr);
+        Assert.Equal(0m, result.TaxTotalKhr);
+        Assert.Equal(0m, result.TotalKhr);
     }
 
     [Fact]
     public void Calculate_RoundsUnitPriceBeforeExtendingLines()
     {
-        // 1.005 is rounded to 1.01 before multiplying by 3.
-        var result = PricingEngine.Calculate([Line(1, false, 1.005m, 3)], 0m, 10m);
+        // 1005.5 KHR is rounded to 1006 before multiplying by 3.
+        var result = PricingEngine.Calculate([Line(1, false, 1005.5m, 3)], 0m, 10m);
 
-        Assert.Equal(1.01m, result.Lines[0].UnitPriceUsd);
-        Assert.Equal(3.03m, result.Lines[0].LineTotalUsd);
-        Assert.Equal(3.03m, result.SubtotalUsd);
+        Assert.Equal(1006m, result.Lines[0].UnitPriceKhr);
+        Assert.Equal(3018m, result.Lines[0].LineTotalKhr);
+        Assert.Equal(3018m, result.SubtotalKhr);
     }
 
     [Fact]
@@ -81,8 +81,8 @@ public sealed class PricingEngineTests
         var result = PricingEngine.Calculate([], 0m, 10m);
 
         Assert.Empty(result.Lines);
-        Assert.Equal(0m, result.SubtotalUsd);
-        Assert.Equal(0m, result.TotalUsd);
+        Assert.Equal(0m, result.SubtotalKhr);
+        Assert.Equal(0m, result.TotalKhr);
     }
 
     [Theory]

@@ -328,7 +328,7 @@
     padding-top: 8px;
 }
 
-.product-price-usd {
+.product-price-khr {
     font-size: 1.05rem;
     font-weight: 780;
     letter-spacing: -.01em;
@@ -336,7 +336,7 @@
     color: var(--ink);
 }
 
-.product-price-khr {
+.product-price-usd {
     font-size: .74rem;
     color: var(--muted);
     font-variant-numeric: tabular-nums;

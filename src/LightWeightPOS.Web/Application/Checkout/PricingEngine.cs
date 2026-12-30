@@ -7,7 +7,7 @@ public sealed record PricingLineInput(
     string ProductName,
     string Sku,
     bool IsTaxable,
-    decimal UnitPriceUsd,
+    decimal UnitPriceKhr,
     int Quantity);
 
 public sealed record PricedLine(
@@ -15,23 +15,24 @@ public sealed record PricedLine(
     string ProductName,
     string Sku,
     bool IsTaxable,
-    decimal UnitPriceUsd,
+    decimal UnitPriceKhr,
     int Quantity,
-    decimal LineTotalUsd);
+    decimal LineTotalKhr);
 
 public sealed record PricingResult(
     IReadOnlyList<PricedLine> Lines,
-    decimal SubtotalUsd,
+    decimal SubtotalKhr,
     decimal DiscountPercent,
-    decimal DiscountTotalUsd,
+    decimal DiscountTotalKhr,
     decimal TaxRatePercent,
-    decimal TaxTotalUsd,
-    decimal TotalUsd);
+    decimal TaxTotalKhr,
+    decimal TotalKhr);
 
 /// <summary>
 /// Pure, deterministic pricing rules shared by checkout quotes, completed sales and seed data.
-/// The browser never supplies money values that are persisted: only product ids, quantities
-/// and a discount percentage are accepted, then this engine recomputes every amount.
+/// KHR is the store's base currency, so every amount is computed in whole riel. The browser
+/// never supplies money values that are persisted: only product ids, quantities and a discount
+/// percentage are accepted, then this engine recomputes every amount.
 /// </summary>
 public static class PricingEngine
 {
@@ -39,7 +40,7 @@ public static class PricingEngine
     {
         var lines = inputs.Select(line =>
         {
-            var unitPrice = Money.RoundUsd(line.UnitPriceUsd);
+            var unitPrice = Money.RoundKhr(line.UnitPriceKhr);
             return new PricedLine(
                 line.ProductId,
                 line.ProductName,
@@ -47,19 +48,19 @@ public static class PricingEngine
                 line.IsTaxable,
                 unitPrice,
                 line.Quantity,
-                Money.RoundUsd(unitPrice * line.Quantity));
+                Money.RoundKhr(unitPrice * line.Quantity));
         }).ToList();
 
-        var subtotal = Money.RoundUsd(lines.Sum(l => l.LineTotalUsd));
-        var discount = Money.RoundUsd(subtotal * discountPercent / 100m);
+        var subtotal = Money.RoundKhr(lines.Sum(l => l.LineTotalKhr));
+        var discount = Money.RoundKhr(subtotal * discountPercent / 100m);
 
         // The order discount applies proportionally to taxable and non-taxable lines,
         // so tax is computed on the discounted taxable merchandise value.
-        var taxableSubtotal = Money.RoundUsd(lines.Where(l => l.IsTaxable).Sum(l => l.LineTotalUsd));
+        var taxableSubtotal = Money.RoundKhr(lines.Where(l => l.IsTaxable).Sum(l => l.LineTotalKhr));
         var discountedTaxable = taxableSubtotal * (100m - discountPercent) / 100m;
-        var tax = Money.RoundUsd(discountedTaxable * taxRatePercent / 100m);
+        var tax = Money.RoundKhr(discountedTaxable * taxRatePercent / 100m);
 
-        var total = Money.RoundUsd(subtotal - discount + tax);
+        var total = Money.RoundKhr(subtotal - discount + tax);
         if (total < 0m)
         {
             total = 0m;

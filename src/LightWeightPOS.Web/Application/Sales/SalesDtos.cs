@@ -22,12 +22,13 @@ public sealed record SaleListItem(
     int ItemCount,
     PaymentMethod PaymentMethod,
     CurrencyCode PaymentCurrency,
-    decimal TotalUsd,
-    decimal TotalKhr);
+    decimal TotalKhr,
+    decimal TotalUsd);
 
 public sealed class SalesIndexData
 {
     public required PagedResult<SaleListItem> Sales { get; init; }
+    public decimal TotalMatchingKhr { get; init; }
     public decimal TotalMatchingUsd { get; init; }
     public int TotalMatchingCount { get; init; }
 }
@@ -36,8 +37,8 @@ public sealed record ReceiptItemData(
     string ProductName,
     string Sku,
     int Quantity,
-    decimal UnitPriceUsd,
-    decimal LineTotalUsd,
+    decimal UnitPriceKhr,
+    decimal LineTotalKhr,
     bool IsTaxable);
 
 public sealed record ReceiptPaymentData(
@@ -46,9 +47,11 @@ public sealed record ReceiptPaymentData(
     CurrencyCode Currency,
     string Provider,
     string? ExternalReference,
+    decimal AmountKhr,
     decimal AmountUsd,
     decimal AmountTendered,
     decimal ChangeAmount,
+    decimal ChangeAmountKhr,
     decimal ChangeAmountUsd,
     decimal ExchangeRateKhrPerUsd,
     string PaidAtLocal);
@@ -67,13 +70,16 @@ public sealed class ReceiptData
     public string ReceiptFooter { get; init; } = string.Empty;
 
     public IReadOnlyList<ReceiptItemData> Items { get; init; } = [];
+    public decimal SubtotalKhr { get; init; }
     public decimal SubtotalUsd { get; init; }
     public decimal DiscountPercent { get; init; }
+    public decimal DiscountTotalKhr { get; init; }
     public decimal DiscountTotalUsd { get; init; }
     public decimal TaxRatePercent { get; init; }
+    public decimal TaxTotalKhr { get; init; }
     public decimal TaxTotalUsd { get; init; }
-    public decimal TotalUsd { get; init; }
     public decimal TotalKhr { get; init; }
+    public decimal TotalUsd { get; init; }
     public decimal ExchangeRateKhrPerUsd { get; init; }
     public ReceiptPaymentData Payment { get; init; } = null!;
 }

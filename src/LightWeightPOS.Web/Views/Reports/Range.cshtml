@@ -17,7 +17,7 @@
             <span>Dashboard</span>
         </a>
         <h1>Date-range report</h1>
-        <p class="page-subtitle">Choose any window up to 366 days. Dates follow the store's local time zone; totals only include completed sales.</p>
+        <p class="page-subtitle">Choose any window up to 366 days. Dates follow the store's local time zone; totals only include completed sales. Amounts are shown in KHR with USD equivalents.</p>
     </div>
 </div>
 
@@ -59,7 +59,7 @@
         </div>
         <div class="report-banner-meta">
             <span>@report.Transactions @(report.Transactions == 1 ? "sale" : "sales")</span>
-            <span>Average sale @Display.Usd(report.AverageSaleUsd)</span>
+            <span>Average sale @Display.Khr(report.AverageSaleKhr)</span>
             <a asp-controller="Inventory" asp-action="Index" asp-route-lowStock="true">Stock alerts: @report.LowStockCount low · @report.OutOfStockCount out</a>
         </div>
     </div>
@@ -78,9 +78,9 @@
                 <span class="kpi-icon kpi-icon-orange">@await Html.PartialAsync("_Icon", "cash")</span>
                 <span class="kpi-label">Total collected</span>
             </div>
-            <strong class="kpi-value">@Display.Usd(report.TotalCollectedUsd)</strong>
-            <span class="kpi-note">@report.Transactions @(report.Transactions == 1 ? "sale" : "sales") in range</span>
-            <span class="kpi-subnote">Average sale @Display.Usd(report.AverageSaleUsd)</span>
+            <strong class="kpi-value">@Display.Khr(report.TotalCollectedKhr)</strong>
+            <span class="kpi-note">≈ @Display.Usd(report.TotalCollectedUsd) · @report.Transactions @(report.Transactions == 1 ? "sale" : "sales") in range</span>
+            <span class="kpi-subnote">Average sale @Display.Khr(report.AverageSaleKhr)</span>
         </section>
 
         <section class="card kpi-card" aria-label="Gross sales in range">
@@ -88,8 +88,8 @@
                 <span class="kpi-icon kpi-icon-green">@await Html.PartialAsync("_Icon", "tag")</span>
                 <span class="kpi-label">Gross sales</span>
             </div>
-            <strong class="kpi-value">@Display.Usd(report.GrossSalesUsd)</strong>
-            <span class="kpi-note">Item sales before discounts</span>
+            <strong class="kpi-value">@Display.Khr(report.GrossSalesKhr)</strong>
+            <span class="kpi-note">≈ @Display.Usd(report.GrossSalesUsd) · item sales before discounts</span>
             <span class="kpi-subnote">Excludes tax</span>
         </section>
 
@@ -98,8 +98,8 @@
                 <span class="kpi-icon kpi-icon-amber">@await Html.PartialAsync("_Icon", "wallet")</span>
                 <span class="kpi-label">Discounts given</span>
             </div>
-            <strong class="kpi-value">@Display.Usd(report.DiscountsUsd)</strong>
-            <span class="kpi-note">Net sales @Display.Usd(report.NetSalesUsd)</span>
+            <strong class="kpi-value">@Display.Khr(report.DiscountsKhr)</strong>
+            <span class="kpi-note">Net sales @Display.Khr(report.NetSalesKhr)</span>
             <span class="kpi-subnote">Gross sales minus discounts</span>
         </section>
 
@@ -108,7 +108,7 @@
                 <span class="kpi-icon kpi-icon-blue">@await Html.PartialAsync("_Icon", "receipt")</span>
                 <span class="kpi-label">Tax collected</span>
             </div>
-            <strong class="kpi-value">@Display.Usd(report.TaxUsd)</strong>
+            <strong class="kpi-value">@Display.Khr(report.TaxKhr)</strong>
             <span class="kpi-note">On taxable items</span>
             <span class="kpi-subnote">Net sales + tax = total collected</span>
         </section>
@@ -140,11 +140,11 @@
                         <tr class="@(row.Transactions == 0 ? "row-quiet" : string.Empty)">
                             <td class="nowrap"><span class="day-pill">@row.DayName</span> @row.DateLabel</td>
                             <td class="num">@row.Transactions</td>
-                            <td class="num">@Display.Usd(row.GrossSalesUsd)</td>
-                            <td class="num">@(row.DiscountsUsd > 0m ? "−" + Display.Usd(row.DiscountsUsd) : Display.Usd(0m))</td>
-                            <td class="num">@Display.Usd(row.NetSalesUsd)</td>
-                            <td class="num">@Display.Usd(row.TaxUsd)</td>
-                            <td class="num"><strong>@Display.Usd(row.TotalCollectedUsd)</strong></td>
+                            <td class="num">@Display.Khr(row.GrossSalesKhr)</td>
+                            <td class="num">@(row.DiscountsKhr > 0m ? "−" + Display.Khr(row.DiscountsKhr) : Display.Khr(0m))</td>
+                            <td class="num">@Display.Khr(row.NetSalesKhr)</td>
+                            <td class="num">@Display.Khr(row.TaxKhr)</td>
+                            <td class="num"><strong>@Display.Khr(row.TotalCollectedKhr)</strong></td>
                         </tr>
                     }
                 </tbody>
@@ -152,11 +152,11 @@
                     <tr>
                         <th scope="row">Range total</th>
                         <td class="num">@report.Transactions</td>
-                        <td class="num">@Display.Usd(report.GrossSalesUsd)</td>
-                        <td class="num">@(report.DiscountsUsd > 0m ? "−" + Display.Usd(report.DiscountsUsd) : Display.Usd(0m))</td>
-                        <td class="num">@Display.Usd(report.NetSalesUsd)</td>
-                        <td class="num">@Display.Usd(report.TaxUsd)</td>
-                        <td class="num">@Display.Usd(report.TotalCollectedUsd)</td>
+                        <td class="num">@Display.Khr(report.GrossSalesKhr)</td>
+                        <td class="num">@(report.DiscountsKhr > 0m ? "−" + Display.Khr(report.DiscountsKhr) : Display.Khr(0m))</td>
+                        <td class="num">@Display.Khr(report.NetSalesKhr)</td>
+                        <td class="num">@Display.Khr(report.TaxKhr)</td>
+                        <td class="num">@Display.Khr(report.TotalCollectedKhr)</td>
                     </tr>
                 </tfoot>
             </table>

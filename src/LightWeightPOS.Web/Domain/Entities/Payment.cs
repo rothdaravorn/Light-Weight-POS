@@ -24,7 +24,10 @@ public sealed class Payment
     /// <summary>EMVCo/KHQR payload generated for QR payments (audit trail).</summary>
     public string? QrPayload { get; set; }
 
-    /// <summary>Revenue value of the payment in USD (always the sale total).</summary>
+    /// <summary>Revenue value of the payment in KHR (base currency; always the sale total).</summary>
+    public decimal AmountKhr { get; set; }
+
+    /// <summary>Revenue value of the payment in USD (derived at the sale exchange rate).</summary>
     public decimal AmountUsd { get; set; }
 
     /// <summary>Amount handed over by the customer in <see cref="Currency"/>.</summary>
@@ -33,6 +36,10 @@ public sealed class Payment
     /// <summary>Change returned in <see cref="Currency"/>.</summary>
     public decimal ChangeAmount { get; set; }
 
+    /// <summary>Change returned, expressed in KHR (base currency).</summary>
+    public decimal ChangeAmountKhr { get; set; }
+
+    /// <summary>Change returned, expressed in USD.</summary>
     public decimal ChangeAmountUsd { get; set; }
 
     public decimal ExchangeRateKhrPerUsd { get; set; }

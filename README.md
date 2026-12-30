@@ -4,13 +4,13 @@ A complete, secure, responsive point-of-sale web application for a neighborhood 
 
 Core capabilities:
 
-- **Checkout** — search or scan products by name/SKU/barcode, cart with quantity editing/removal and stock caps, server-computed pricing, cash (USD or KHR), dynamic KHQR (local EMVCo payload + locally rendered PNG QR), and card payment, with printable receipts.
-- **Products & Categories** — create/edit/deactivate products with SKU, barcode, category, USD price, cost, taxability, stock, reorder threshold; category management.
+- **Checkout** — search or scan products by name/SKU/barcode, cart with quantity editing/removal and stock caps, server-computed pricing, cash (KHR or USD), dynamic KHQR (local EMVCo payload + locally rendered PNG QR), and card payment, with printable receipts.
+- **Products & Categories** — create/edit/deactivate products with SKU, barcode, category, KHR price, cost, taxability, stock, reorder threshold; category management (USD equivalents are shown for reference).
 - **Inventory** — stock adjustments with reason, note, timestamp and user audit trail; low-stock and out-of-stock views.
 - **Sales** — searchable history and receipt details; cashiers see only their own sales, managers/administrators see all.
 - **Reports** — manager dashboard (today, month, 14-day and 12-month trends, top 10 items, payment mix, stock alerts) and date-range reports with daily rows.
 - **Settings & Users** — store profile, tax rate, KHR exchange rate, discount cap, receipt prefix/footer, KHQR merchant configuration, and administrator-only user management (roles, lockout, deactivation).
-- **Dual currency** — USD is the base currency for all stored money; KHR totals are derived from the configured exchange rate and rounded to whole riel.
+- **Dual currency** — KHR is the base currency for product prices and all stored sale/payment totals (whole riel); USD equivalents are derived from the configured exchange rate and rounded to cents. Customers can pay in KHR or USD.
 
 ---
 
@@ -68,7 +68,7 @@ The browser sends only **product IDs, quantities, discount percent, payment choi
 
 **KHQR** is produced entirely locally. `KhqrPayloadBuilder` writes an EMVCo-style TLV payload (payload format `01`, dynamic point of initiation `12`, Bakong account in tag `29` sub-tag `00`, MCC `52`, currency `53` = `840`/`116`, amount `54`, country `58` = `KH`, merchant name `59`, city `60`, additional data `62` with bill/mobile/store/terminal sub-tags, creation/expiry timestamps `99`, and CRC `63`). The checksum is **CRC-16/CCITT-FALSE** (polynomial `0x1021`, initial value `0xFFFF`). `QRCoderRenderer` renders the payload to a PNG data URL, so the browser never calls an external QR service. The QR preview expires after five minutes; checkout records the QR payload, bill number and amount on the payment row. **Payment confirmation is manual by the cashier** (there is no Bakong verification call in this build).
 
-**Dual currency.** `Money` centralises rounding: USD to 2 decimals, KHR to whole riel, both away from zero. Line totals use the rounded unit price. KHR totals are `round(totalUsd × ExchangeRateKhrPerUsd)`.
+**Dual currency.** `Money` centralises rounding: KHR to whole riel, USD to 2 decimals, both away from zero. Products are priced in whole KHR and pricing/totals are computed in KHR. Line totals use the rounded whole-riel unit price. Each sale stores KHR totals plus USD equivalents (`round(totalKhr / ExchangeRateKhrPerUsd, 2)` at the rate captured at sale time).
 
 **Reports** load completed sales within the UTC bounds corresponding to the store's local time zone (`Store:TimeZoneId`, default `Asia/Phnom_Penh`) and aggregate in memory into daily/monthly points, top items by quantity/gross, payment mix (with USD vs KHR cash split), and stock alerts. Voided sales are excluded. Date-range queries are validated (start ≤ end, at most 366 inclusive days).
 
@@ -90,7 +90,7 @@ Light_Weight_POS/
 │     ├─ LightWeightPOS.Web.csproj
 │     ├─ Program.cs                    # Composition root + middleware pipeline
 │     ├─ appsettings.json              # Non-secret defaults; empty connection string; switches off
-│     ├─ appsettings.Development.json  # LocalDB connection string, dev seed emails, switches on
+│     ├─ appsettings.Development.json  # SQL Server Express connection string, dev seed emails, switches on
 │     ├─ Properties/launchSettings.json
 │     ├─ Domain/
 │     │  ├─ Entities/                  # Product, Category, Sale, SaleItem, Payment, StockAdjustment, StoreSettings, ApplicationUser
@@ -111,7 +111,7 @@ Light_Weight_POS/
 │     │  │  ├─ ApplicationDbContext.cs
 │     │  │  ├─ DbInitializer.cs        # Idempotent dev seed: roles, users, settings, catalog, sample sales
 │     │  │  ├─ Configurations/         # EF Core entity mappings and indexes
-│     │  │  └─ Migrations/             # 20261226014606_InitialCreate + snapshot
+│     │  │  └─ Migrations/             # InitialCreate, KhrBaseCurrency + snapshot
 │     │  ├─ Identity/ApplicationUserClaimsPrincipalFactory.cs
 │     │  └─ Options/                   # StoreOptions, SeedOptions
 │     ├─ ViewModels/                   # MVC form/list/report view models
@@ -157,35 +157,35 @@ Light_Weight_POS/
 
 ### Pricing
 
-All money is USD with 2 decimals; rounding is **away from zero** (`MidpointRounding.AwayFromZero`).
+All product prices and computed totals are **KHR** (base currency, whole riel). USD amounts are derived equivalents rounded to 2 decimals. Rounding is **away from zero** (`MidpointRounding.AwayFromZero`).
 
 For each cart line (quantity 1–999 per line; duplicate product lines are merged):
 
 ```text
-unitPrice      = round(unitPriceUsd, 2)
-lineTotal      = round(unitPrice × quantity, 2)
-subtotal       = Σ lineTotal
-discount       = round(subtotal × discountPercent / 100, 2)
+unitPrice       = round(unitPriceKhr, 0)                     // whole riel
+lineTotal       = unitPrice × quantity                       // KHR
+subtotal        = Σ lineTotal                                // KHR
+discount        = round(subtotal × discountPercent / 100, 0)
 taxableSubtotal = Σ lineTotal where product.IsTaxable
-tax            = round(taxableSubtotal × (1 − discountPercent / 100) × taxRatePercent / 100, 2)
-total          = subtotal − discount + tax
-totalKhr       = round(total × exchangeRateKhrPerUsd)        // whole riel
+tax             = round(taxableSubtotal × (1 − discountPercent / 100) × taxRatePercent / 100, 0)
+totalKhr        = subtotal − discount + tax
+totalUsd        = round(totalKhr / exchangeRateKhrPerUsd, 2)
 ```
 
 - Prices are **tax-exclusive**; the store tax rate (seed 10%) applies only to products flagged `IsTaxable`. Non-taxable goods (e.g. fresh produce and eggs in the seed) are still discountable as part of the order but attract no tax.
 - Discount is an **order-level percent** (0–100), limited for checkout to `MaxManualDiscountPercent` (seed 30%). Cashiers cannot apply discounts at all (server rejects any non-zero discount from a cashier).
-- The quote returns `subtotalUsd`, `discountPercent`, `discountTotalUsd`, `taxRatePercent`, `taxTotalUsd`, `totalUsd`, `totalKhr`, `exchangeRateKhrPerUsd` and per-line details including current stock.
+- The quote returns `subtotalKhr`, `discountPercent`, `discountTotalKhr`, `taxRatePercent`, `taxTotalKhr`, `totalKhr`, `exchangeRateKhrPerUsd`, the derived USD equivalents (`subtotalUsd`, `discountTotalUsd`, `taxTotalUsd`, `totalUsd`), and per-line details (`unitPriceKhr`, `unitPriceUsd`, `lineTotalKhr`, `lineTotalUsd`, current stock).
 
 ### Payments
 
 | Method | Currency | Rules |
 |---|---|---|
-| **Cash** | USD | `tenderedAmount` must be ≥ total and ≤ 1,000,000,000, at most 2 decimals. Change = tendered − total (USD); change in USD is the same. |
-| **Cash** | KHR | `tenderedAmount` must be ≥ `totalKhr` and a whole-riel amount. Change = tendered − totalKhr; `changeAmountUsd = round(changeKhr / exchangeRate, 2)`. |
-| **KHQR** | USD or KHR | Only when `KhqrEnabled`. USD amount has 2 decimals; KHR amount is whole riel. Requires KHQR configuration (Bakong account, merchant name, city, MCC). Bill number optional — one is generated (`{PREFIX}{yyMMddHHmmss}{100–999}`); supplied bill numbers must match `^[A-Za-z0-9-]{4,25}$`. Server rebuilds the payload at completion for the authoritative total. Cashier confirms the customer's payment manually. |
-| **Card** | USD | Only USD. With the default **manual terminal** gateway (`IsConfigured = false`), the cashier enters the terminal's approval/reference code (2–64 characters, stored trimmed). `CheckoutService` does not call the gateway. When a configured `ICardPaymentGateway` is registered, `CheckoutService` calls `AuthorizeAsync` and records the gateway's provider and reference; a decline rejects the sale with `payment.cardReference` and nothing is persisted. |
+| **Cash** | KHR (default) | `tenderedAmount` must be ≥ `totalKhr` and ≤ 1,000,000,000, in whole riel. Change = tendered − totalKhr; `changeAmountUsd = round(changeKhr / exchangeRate, 2)`. |
+| **Cash** | USD | `tenderedAmount` must be ≥ `totalUsd` and ≤ 1,000,000,000, at most 2 decimals. Change = tendered − totalUsd (USD); `changeAmountKhr = round(changeUsd × exchangeRate, 0)` is stored as the KHR equivalent. |
+| **KHQR** | KHR (default) or USD | Only when `KhqrEnabled`. KHR amount is whole riel; USD amount has 2 decimals. Requires KHQR configuration (Bakong account, merchant name, city, MCC). Bill number optional — one is generated (`{PREFIX}{yyMMddHHmmss}{100–999}`); supplied bill numbers must match `^[A-Za-z0-9-]{4,25}$`. Server rebuilds the payload at completion for the authoritative total. Cashier confirms the customer's payment manually. |
+| **Card** | USD | Only USD (charged through the card gateway using the USD equivalent of the KHR total). With the default **manual terminal** gateway (`IsConfigured = false`), the cashier enters the terminal's approval/reference code (2–64 characters, stored trimmed). `CheckoutService` does not call the gateway. When a configured `ICardPaymentGateway` is registered, `CheckoutService` calls `AuthorizeAsync` and records the gateway's provider and reference; a decline rejects the sale with `payment.cardReference` and nothing is persisted. |
 
-At completion the payment row stores method, provider label, status `Captured`, currency, amount in USD, amount tendered, change (in payment currency and USD), exchange rate, paid-at timestamp, plus QR payload or external reference.
+At completion the payment row stores method, provider label, status `Captured`, currency, revenue amount in KHR and USD (`amountKhr`/`amountUsd`), amount tendered in the payment currency, change (in payment currency plus `changeAmountKhr`/`changeAmountUsd`), exchange rate, paid-at timestamp, plus QR payload or external reference.
 
 ### Validation and consistency
 
@@ -228,7 +228,7 @@ Landing page after sign-in: Administrator/Manager → `/Reports`; Cashier → `/
 ## Prerequisites
 
 - **.NET SDK 11** (this workspace built with 11.0.101; target framework `net11.0`).
-- **SQL Server** — any of: SQL Server LocalDB (Windows, default dev connection string), SQL Server Express/Developer/Standard, or a remote SQL Server instance. The migration targets SQL Server (`rowversion`, sequences, `datetime2`, `decimal`).
+- **SQL Server** — the Development configuration targets SQL Server Express on `localhost\SQLEXPRESS` (database `BoreyMartPos`). Any of SQL Server Express/Developer/Standard, SQL Server LocalDB, or a remote SQL Server instance works; adjust `ConnectionStrings:DefaultConnection` in Development if your instance or database name differs. The migration targets SQL Server (`rowversion`, sequences, `datetime2`, `decimal`).
 - The **`dotnet-ef` 11.0.1** local tool is pinned in `dotnet-tools.json`; restore it with `dotnet tool restore` (no global install needed).
 - Optional: a browser and `node` for JS syntax checks.
 
@@ -238,18 +238,18 @@ Landing page after sign-in: Administrator/Manager → `/Reports`; Cashier → `/
 
 ## Configuration and secrets
 
-`appsettings.json` holds safe defaults and empty secrets. `appsettings.Development.json` supplies the LocalDB connection string, development seed emails and turns startup migrate/seed on. **No passwords are stored in any file.**
+`appsettings.json` holds safe defaults and empty secrets. `appsettings.Development.json` supplies the SQL Server Express connection string (`localhost\SQLEXPRESS`, database `BoreyMartPos`), development seed emails and turns startup migrate/seed on. **No passwords are stored in any file.**
 
 | Key | Meaning | Default / dev value |
 |---|---|---|
-| `ConnectionStrings:DefaultConnection` | SQL Server connection string | Empty in base; LocalDB `Server=(localdb)\MSSQLLocalDB;Database=BoreyMartPos;Trusted_Connection=True;MultipleActiveResultSets=true;TrustServerCertificate=True` in Development |
+| `ConnectionStrings:DefaultConnection` | SQL Server connection string | Empty in base; SQL Server Express `Server=localhost\SQLEXPRESS;Database=BoreyMartPos;Trusted_Connection=True;MultipleActiveResultSets=true;TrustServerCertificate=True` in Development |
 | `Database:MigrateOnStartup` | Apply EF migrations when the app starts | `false` base, `true` Development |
 | `Database:SeedOnStartup` | Run `DbInitializer.SeedAsync` when the app starts | `false` base, `true` Development |
 | `Store:TimeZoneId` | IANA (or Windows) time zone for business dates, reports and receipt date stamps | `Asia/Phnom_Penh` (fails fast at startup if invalid) |
 | `Seed:Enabled` | Master switch for seeding | `false` base, `true` Development |
 | `Seed:IncludeSampleSales` | Generate deterministic sample sales history (previous 35 days, excluding today) | `true` |
-| `Seed:AdminEmail` / `Seed:ManagerEmail` / `Seed:CashierEmail` | Seed account emails | Empty in base; `admin@boreymart.local`, `manager@boreymart.local`, `cashier@boreymart.local` in Development |
-| `Seed:AdminFullName` / `Seed:ManagerFullName` / `Seed:CashierFullName` | Display names | `Borey Mart Administrator`, `Dara Sok`, `Sophea Chan` |
+| `Seed:AdminEmail` / `Seed:ManagerEmail` / `Seed:CashierEmail` | Seed account emails | Empty in base; `admin@lightweightpos.local`, `manager@lightweightpos.local`, `cashier@lightweightpos.local` in Development |
+| `Seed:AdminFullName` / `Seed:ManagerFullName` / `Seed:CashierFullName` | Display names | `Light Weight Mart Administrator`, `Dara Sok`, `Sophea Chan` |
 | `Seed:AdminPassword` / `Seed:ManagerPassword` / `Seed:CashierPassword` | Initial passwords | **Empty — must be supplied via user-secrets or environment variables** |
 
 ### Supplying passwords (required for first Development run)
@@ -264,11 +264,13 @@ dotnet user-secrets set "Seed:CashierPassword" "<strong-password>" --project src
 
 The web project's `UserSecretsId` is `lightweight-pos-borey-mart-2026`. In CI or containers, use environment variables instead (`Seed__AdminPassword`, `Seed__ManagerPassword`, `Seed__CashierPassword`, and `ConnectionStrings__DefaultConnection`). Identity requires 10+ characters with upper, lower, digit, non-alphanumeric and at least 4 distinct characters. Seeding fails with a clear message if a password is missing.
 
-To connect to a different SQL Server instance, override the connection string (user-secrets or environment variable):
+To connect to a different SQL Server instance (for example LocalDB or a named instance on another machine), override the connection string with user-secrets or the `ConnectionStrings__DefaultConnection` environment variable:
 
 ```powershell
-dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Server=.\SQLEXPRESS;Database=BoreyMartPos;Trusted_Connection=True;TrustServerCertificate=True;MultipleActiveResultSets=true" --project src\LightWeightPOS.Web
+dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Server=(localdb)\MSSQLLocalDB;Database=BoreyMartPos;Trusted_Connection=True;TrustServerCertificate=True;MultipleActiveResultSets=true" --project src\LightWeightPOS.Web
 ```
+
+> `Server=(localdb)\SQLEXPRESS` is not a valid instance name (LocalDB instances are addressed as `(localdb)\<instance>`, e.g. `(localdb)\MSSQLLocalDB`; a SQL Server Express service is addressed as `localhost\SQLEXPRESS` or `.\SQLEXPRESS`). A wrong server name leaves the app running but every database-backed API fails, which shows up in the POS as **"Couldn't load products"**.
 
 ### Production notes
 
@@ -310,14 +312,16 @@ $env:ASPNETCORE_ENVIRONMENT = "Development"
 dotnet ef migrations script --idempotent --project src\LightWeightPOS.Web --startup-project src\LightWeightPOS.Web --output artifacts\boreymart-pos.sql
 ```
 
-### What the initial migration creates
+### What the migrations create
 
-`src/LightWeightPOS.Web/Infrastructure/Data/Migrations/20261226014606_InitialCreate.cs`:
+`20261226014606_InitialCreate.cs` creates the schema:
 
 - The `dbo.ReceiptNumberSequence` SQL sequence (start 1, increment 1).
 - Identity tables: `AspNetUsers` (plus `FullName`, `IsActive`, `CreatedAtUtc`), `AspNetRoles`, `AspNetUserRoles`, `AspNetUserClaims`, `AspNetRoleClaims`, `AspNetUserLogins`, `AspNetUserTokens`.
 - `Categories`, `Products` (with `RowVersion rowversion`, unique indexes on `Sku` and `Barcode`, stock/reorder index), `StoreSettings`, `Sales` (unique `ReceiptNumber` and `CheckoutToken`, status/date indexes), `SaleItems`, `Payments` (unique `SaleId`, method/paid-at indexes), `StockAdjustments`.
 - Money columns as `decimal(18,2)` (rates `decimal(18,4)`); percentages `decimal(5,2)`; timestamps `datetime2`; string lengths enforced. Foreign keys use `Restrict` for history/audit tables and `Cascade` for sale-owned rows.
+
+`20261228062006_KhrBaseCurrency.cs` switches the base currency to KHR: product `UnitPrice`/`CostPrice` become whole-riel `decimal(18,0)`; `SaleItems.UnitPriceKhr`/`LineTotalKhr`; `Sales.SubtotalKhr`/`DiscountTotalKhr`/`TaxTotalKhr` alongside existing KHR total and USD equivalent columns; `Payments.AmountKhr`/`ChangeAmountKhr`. This migration renames/reinterprets legacy USD columns rather than converting historical values, so a database created before this migration should be dropped and re-seeded (or migrated with custom data conversion) — the Development workflow below recreates it.
 
 To regenerate the migration after model changes:
 
@@ -330,10 +334,10 @@ dotnet ef migrations add <Name> --project src\LightWeightPOS.Web --startup-proje
 
 Runs only when `Database:SeedOnStartup=true` and `Seed:Enabled=true`. It is idempotent: roles and users are created if missing, settings are created once, and the catalog/sample sales exist only when there are no products yet.
 
-- **3 roles** and **3 users**: Administrator (`admin@boreymart.local`), Manager (`manager@boreymart.local`), Cashier (`cashier@boreymart.local`) with the display names above and the passwords you set in secrets.
+- **3 roles** and **3 users**: Administrator (`admin@lightweightpos.local`), Manager (`manager@lightweightpos.local`), Cashier (`cashier@lightweightpos.local`) with the display names above and the passwords you set in secrets.
 - **Default store settings**: "Borey Mart", Phnom Penh address and phone, receipt footer, prefix `BM`, 10% tax, 4,100 KHR/USD, 30% max manual discount, KHQR enabled with merchant `Borey Mart` / city `Phnom Penh` / MCC `5999` / Bakong account `boreymart@acleda` and example mobile/labels.
-- **Catalog**: 6 categories (Beverages, Snacks, Groceries, Household, Personal Care, Fresh) and 26 products with unique SKUs/barcodes (EAN-style `8850001000xxx`), USD prices/costs, taxability (fresh items are non-taxable), final on-hand stock and reorder thresholds. The final stock includes **3 low-stock items** (Sting Energy Drink 7 ≤ 10, Roasted Cashews 5 ≤ 6, Shampoo 6 ≤ 6) and **2 out-of-stock items** (Canned Sardines 0, Bath Soap 0).
-- **Sample sales history** (when `Seed:IncludeSampleSales=true`): deterministic (`Random(20261225)`), 4–9 sales per day plus 2 on weekends for each of the **previous 35 days, never today**, with 1–4 lines, 1–3 units per line, ~14% chance of a 5% manager discount, about 45% cash USD, 13% cash KHR, 28% KHQR (USD/KHR) and 14% card USD, and receipt numbers `BM-yyyyMMdd-000001…` dated in the past. Opening stock is computed as final stock + quantity sold, and a chained `StockAdjustment` is written for opening stock and every sale line, so the seeded on-hand quantities end exactly at the catalogue values (verified by the code and the smoke tests). Today's receipt sequence is untouched, so the first real sale today gets `…-000001`.
+- **Catalog**: 6 categories (Beverages, Snacks, Groceries, Household, Personal Care, Fresh) and 26 products with unique SKUs/barcodes (EAN-style `8850001000xxx`), round whole-riel KHR prices/costs (e.g. water 3,000 KHR, rice 26,500 KHR, eggs 10,000 KHR), taxability (fresh items are non-taxable), final on-hand stock and reorder thresholds. The final stock includes **3 low-stock items** (Sting Energy Drink 7 ≤ 10, Roasted Cashews 5 ≤ 6, Shampoo 6 ≤ 6) and **2 out-of-stock items** (Canned Sardines 0, Bath Soap 0).
+- **Sample sales history** (when `Seed:IncludeSampleSales=true`): deterministic (`Random(20261225)`), 4–9 sales per day plus 2 on weekends for each of the **previous 35 days, never today**, with 1–4 lines, 1–3 units per line, ~14% chance of a 5% manager discount, KHR-primary payment mix — about 38% cash KHR, 12% cash USD, 36% KHQR (70% KHR / 30% USD) and 14% card USD — and receipt numbers `BM-yyyyMMdd-000001…` dated in the past. Sale and payment rows store KHR base amounts plus USD equivalents at the captured rate. Opening stock is computed as final stock + quantity sold, and a chained `StockAdjustment` is written for opening stock and every sale line, so the seeded on-hand quantities end exactly at the catalogue values (verified by the code and the smoke tests). Today's receipt sequence is untouched, so the first real sale today gets `…-000001`.
 - Everything is written in a few `SaveChanges` batches; if sample generation would drive stock negative the seed throws rather than persisting inconsistent data.
 
 **Resetting the dev database** (drops all data, then re-migrates/re-seeds on next run):
@@ -361,7 +365,7 @@ dotnet restore LightWeightPOS.sln
 # 2) Build (expect 0 warnings, 0 errors)
 dotnet build LightWeightPOS.sln
 
-# 3) Run the automated tests (expect 102 passed)
+# 3) Run the automated tests (expect 103 passed)
 dotnet test LightWeightPOS.sln --no-build
 
 # 4) One-time dev secrets for seeding (see Configuration)
@@ -369,14 +373,14 @@ dotnet user-secrets set "Seed:AdminPassword"   "<strong-password>" --project src
 dotnet user-secrets set "Seed:ManagerPassword" "<strong-password>" --project src\LightWeightPOS.Web
 dotnet user-secrets set "Seed:CashierPassword" "<strong-password>" --project src\LightWeightPOS.Web
 
-# 5) Run with the Development profile (LocalDB + migrate + seed on startup)
+# 5) Run with the Development profile (SQL Server Express + migrate + seed on startup)
 dotnet run --project src\LightWeightPOS.Web --launch-profile https
 # → https://localhost:7088  (http://localhost:5088 redirects to https)
 ```
 
 If you only want to browse without a database, start the built host with startup migrate/seed disabled and a dummy connection string (pages/API that need the database will fail, but login/static assets render): set `Database__MigrateOnStartup=false`, `Database__SeedOnStartup=false`, `ASPNETCORE_ENVIRONMENT=Development`.
 
-**Sign in** with the seeded emails (`admin@boreymart.local`, `manager@boreymart.local`, `cashier@boreymart.local`) and the passwords you set. If you change a seed email in configuration, use that email.
+**Sign in** with the seeded emails (`admin@lightweightpos.local`, `manager@lightweightpos.local`, `cashier@lightweightpos.local`) and the passwords you set. If you change a seed email in configuration, use that email.
 
 ---
 
@@ -426,17 +430,17 @@ No JS build toolchain, no CSS framework, no client-side packages — the front e
 
 ## Test suite
 
-`tests/LightWeightPOS.Tests` contains **102 tests** (all passing):
+`tests/LightWeightPOS.Tests` contains **103 tests** (all passing):
 
 | File | Coverage |
 |---|---|
-| `PricingEngineTests.cs` | Taxable/non-taxable mix, discount before tax, away-from-zero rounding, full discount, unit-price rounding before line extension, empty cart; `Money` USD/KHR conversions and rounding helpers. |
+| `PricingEngineTests.cs` | KHR-base pricing: taxable/non-taxable mix, discount before tax, away-from-zero rounding (including half-riel), full discount, unit-price rounding before line extension, empty cart, USD equivalents; `Money` KHR/USD conversions and rounding helpers. |
 | `KhqrPayloadBuilderTests.cs` | CRC-16/CCITT-FALSE check value (`"123456789"` → `0x29B1`) and self-consistency, root TLV structure (tags 00/01/29/52/53/54/58/59/60/62/99/63), nested Bakong account, additional data and timestamps, CRC coverage, USD vs KHR formatting, optional field omission, ASCII sanitisation/clipping, invalid input guards. |
 | `TimeZoneHelperTests.cs` | Local↔UTC conversion, inclusive local date range → half-open UTC bounds, fallback to UTC for unknown/blank IDs, `Asia/Phnom_Penh` resolution on this runtime, offset formatting. |
 | `StoreSettingsServiceTests.cs` | Validation of every field, boundary values, normalisation (prefix, Bakong account, trimming), default settings creation, invalid updates not persisting, disabling KHQR. |
-| `CheckoutServiceTests.cs` | Server-side repricing, discounts by role/cap, stock/validation errors, quotes never mutating data, KHQR preview (USD/KHR, bill numbers, expiry, invalid currency/bill, disabled configuration), cash USD/KHR change and rounding, invalid tenders leaving no rows, idempotent retry (same sale, single receipt number and stock movement), token conflict across cashiers, completion stock failure, manual card reference rules, configured gateway approval/decline, card USD-only, KHQR completion with and without bill number, disabled KHQR, unknown payment method. |
-| `ReportServiceTests.cs` | Dashboard today/month KPIs, 14-day and 12-month series, top items ordering, payment mix incl. cash currency split, stock alert counts, range totals and every daily row including zero days, empty periods, invalid bounds, 366-day span, store-time-zone grouping across day boundaries (UTC vs `Asia/Phnom_Penh`). |
-| `WebAppSmokeTests.cs` | Boots the real `Program` pipeline with `WebApplicationFactory`, substituting only the EF provider (InMemory), transaction coordinator (no-op) and receipt number generator (fake). Runs the real startup `DbInitializer` and asserts: anonymous page redirects and API 401 `application/problem+json`, security headers, login page and 404 page rendering, seeded 6 categories / 26 products / 3 users / settings / 100+ sample sales with consistent totals and stock, cashier sign-in, POS page configuration attributes, catalog API, quote math, cashier discount rejection, cash completion with change, idempotent retry with a single stock deduction, sales history/details, management-page denials, logout invalidation, antiforgery requirement on JSON POSTs, 422 problem details with field keys, manager reports/inventory access vs users denial, admin settings/users access, and lockout after five failed passwords. |
+| `CheckoutServiceTests.cs` | Server-side KHR repricing and USD equivalents, default payment currency KHR, discounts by role/cap, stock/validation errors, quotes never mutating data, KHQR preview (USD/KHR, bill numbers, expiry, invalid currency/bill, disabled configuration), cash KHR/USD change and rounding, invalid tenders leaving no rows, idempotent retry (same sale, single receipt number and stock movement), token conflict across cashiers, completion stock failure, manual card reference rules, configured gateway approval/decline, card USD-only, KHQR completion with and without bill number, disabled KHQR, unknown payment method. |
+| `ReportServiceTests.cs` | Dashboard today/month KPIs in KHR with USD equivalents, 14-day and 12-month series, top items ordering, payment mix incl. cash currency split, stock alert counts, range totals and every daily row including zero days, empty periods, invalid bounds, 366-day span, store-time-zone grouping across day boundaries (UTC vs `Asia/Phnom_Penh`). |
+| `WebAppSmokeTests.cs` | Boots the real `Program` pipeline with `WebApplicationFactory`, substituting only the EF provider (InMemory), transaction coordinator (no-op) and receipt number generator (fake). Runs the real startup `DbInitializer` and asserts: anonymous page redirects and API 401 `application/problem+json`, security headers, login page and 404 page rendering, seeded 6 categories / 26 products / 3 users / settings / 100+ sample sales with KHR-consistent totals and stock, cashier sign-in, POS page configuration attributes (KHR cash default), catalog API, KHR quote math, cashier discount rejection, KHR cash completion with change, idempotent retry with a single stock deduction, sales history/details, management-page denials, logout invalidation, antiforgery requirement on JSON POSTs, 422 problem details with field keys, manager reports/inventory access vs users denial, admin settings/users access, and lockout after five failed passwords. |
 
 `TestFakes.cs` provides the fixed clock (`FixedTimeProvider`), `FixedReceiptNumberGenerator`, `NoOpTransactionCoordinator`, `FakeQrCodeRenderer` and `FakeCardPaymentGateway`; tests use xUnit's `Assert` exclusively and do not touch a real database or network.
 
@@ -449,7 +453,7 @@ Run through this after starting the app against SQL Server (Development profile 
 ### A. Startup, database and seed
 
 - [ ] `dotnet build LightWeightPOS.sln` → 0 warnings, 0 errors.
-- [ ] `dotnet test LightWeightPOS.sln --no-build` → 102 passed.
+- [ ] `dotnet test LightWeightPOS.sln --no-build` → 103 passed.
 - [ ] First `dotnet run` with Development profile and seed secrets completes without errors; logs mention migrations applied and seeded categories/products/sales/users.
 - [ ] In SSMS/`sqlcmd`: `BoreyMartPos` database exists with `dbo.ReceiptNumberSequence`, `AspNetUsers`, `Products` (26 rows), `Categories` (6), `Sales` (seeded history, none dated today local), `StockAdjustments`, `Payments`, `StoreSettings`.
 - [ ] `SELECT NEXT VALUE FOR dbo.ReceiptNumberSequence` returns 1 before the first live sale (seeded sales did not consume the sequence).
@@ -469,7 +473,7 @@ Run through this after starting the app against SQL Server (Development profile 
 ### C. Products, categories and inventory
 
 - [ ] `/Products` lists active products with search and low/out-of-stock indicators; cashier sees no cost column/edit actions.
-- [ ] Create a product (name, SKU, barcode, category, price, cost, tax flag, opening stock, reorder threshold) → appears in the list and on the POS catalogue; duplicate SKU/barcode and invalid values are rejected with field errors.
+- [ ] Create a product (name, SKU, barcode, category, KHR price, KHR cost, tax flag, opening stock, reorder threshold; the form shows the USD equivalent at the current rate) → appears in the list and on the POS catalogue; duplicate SKU/barcode and invalid values (including non-whole-riel prices) are rejected with field errors.
 - [ ] Edit a product's price/name → POS quote reflects the new price on the next cart change; historical sale details still show the old snapshot.
 - [ ] Deactivate a product → it disappears from the POS catalogue and cannot be sold (API returns `422`), but remains visible in history/filters as designed.
 - [ ] `/Inventory` lists all products with stock, threshold, status; `Low stock only` filter shows the 3 low + 2 out-of-stock seed items; search works.
@@ -479,7 +483,7 @@ Run through this after starting the app against SQL Server (Development profile 
 ### D. Checkout — catalog, cart and pricing
 
 - [ ] On `/Checkout`, type in search (name/SKU/barcode) → results filter with debounce; pressing Enter with an exact barcode/SKU or scanning adds the item to the cart once.
-- [ ] Add several items, change quantities with +/− and the numeric input, remove a line; totals update after each change and match hand calculation: taxable lines taxed at 10%, non-taxable seed items (Farm Eggs, Ripe Bananas) untaxed, USD and KHR totals consistent at 4,100 KHR/USD.
+- [ ] Add several items, change quantities with +/− and the numeric input, remove a line; totals update after each change and match hand calculation in KHR (primary, whole riel): taxable lines taxed at 10%, non-taxable seed items (Farm Eggs, Ripe Bananas) untaxed, with USD equivalents shown alongside at 4,100 KHR/USD.
 - [ ] Adding a quantity beyond stock is blocked/limited (stock cap message) and the server also rejects over-stock quotes (`422`).
 - [ ] As a manager, apply a discount (e.g. 10%) → discount is computed on subtotal, tax on the discounted taxable base, totals update; values over `MaxManualDiscountPercent` (30%) are rejected; as a cashier the discount field is unavailable and a forced API call is rejected.
 - [ ] Editing the cart after a quote invalidates stale totals (the Complete button is disabled until the fresh quote arrives — "Waiting for the cart total").
@@ -487,25 +491,25 @@ Run through this after starting the app against SQL Server (Development profile 
 
 ### E. Checkout — payments and completion
 
-- [ ] **Cash USD**: total 1.65; tender 5.00 → change 3.35 shown; complete → success dialog with receipt number, totals and change; receipt is printable. Tender below total is rejected.
-- [ ] **Cash KHR**: switch to KHR; total shown in whole riel; quick-tender buttons/rounding produce change in riel with USD equivalent; completing records the KHR amounts and change.
-- [ ] **KHQR**: choose KHQR + USD (and again with KHR) → Generate shows a QR dialog with locally rendered image, amount, bill number and countdown; verify the payload text starts with `000201010212` and contains `5303840`/`5303116`, `5802KH`, the bill number and a valid CRC (tag `6304`). Wait >5 minutes → QR expires and must be regenerated; changing cart/discount/currency invalidates the old QR. Confirm payment → complete → receipt/payment details show KHQR method, bill number and payload. Disabling KHQR in Settings removes the option.
+- [ ] **Cash KHR** (default): 2 × water (3,000 KHR each, taxable) → subtotal 6,000, tax 600, total 6,600 KHR (~$1.61); tender 10,000 KHR → change 3,400 KHR (~$0.83); complete → success dialog with receipt number, totals and change; receipt is printable. Tender below total is rejected.
+- [ ] **Cash USD**: switch to USD; total is shown in USD (~$1.61 for 2 × water); tender 5.00 → change 3.39 shown with a KHR approximate note; completing records the USD tendered/change plus KHR equivalents.
+- [ ] **KHQR**: KHR is the default currency; generate a KHR QR (and again with USD) → Generate shows a QR dialog with locally rendered image, amount, bill number and countdown; verify the payload text starts with `000201010212` and contains `5303116` (KHR) / `5303840` (USD), `5802KH`, the bill number and a valid CRC (tag `6304`). Wait >5 minutes → QR expires and must be regenerated; changing cart/discount/currency invalidates the old QR. Confirm payment → complete → receipt/payment details show KHQR method, bill number and payload. Disabling KHQR in Settings removes the option.
 - [ ] **Card**: default manual mode asks for the terminal reference (2–64 chars); missing/short/too-long reference is rejected; completing stores the reference and prints it on the receipt; changing Settings/method after entering data resets appropriately.
 - [ ] After a completed sale: stock decreases exactly once, a `StockAdjustment` row "Sale {receipt}" exists, a `Payment` row exists, and the sale appears in Sales (cashier sees own, manager sees all).
 - [ ] Simulate a retry: submit the same `checkoutToken` again (browser back/retry or repeated API call) → the same sale/receipt number is returned, with no extra stock movement or receipt number consumed.
 - [ ] Simulate a competing sale of more than on-hand stock in two sessions → one succeeds and the other fails with a stock/concurrency message; nothing is partially persisted; stock never goes negative.
-- [ ] **Print receipt**: the success dialog and `/Sales/Details/{id}` print layout hide navigation/buttons and show store header, receipt number, date/time (store time zone), cashier, line items with quantity × unit price and line totals, subtotal, discount, tax, total USD and KHR, payment details, change and footer.
+- [ ] **Print receipt**: the success dialog and `/Sales/Details/{id}` print layout hide navigation/buttons and show store header, receipt number, date/time (store time zone), cashier, line items with quantity × KHR unit price and KHR line totals, subtotal, discount, tax, total KHR with USD equivalent, payment details, change and footer.
 - [ ] "New sale" resets the cart, payment choice and token for the next customer.
 
 ### F. Sales history
 
 - [ ] `/Sales` lists newest first with pagination; search by receipt number or cashier; filter by date range and payment method; cashier results exclude other cashiers' sales even when manipulating query parameters (server-side filter).
-- [ ] `/Sales/Details/{id}` shows items, totals, payment information and print button; cashier cannot open another cashier's sale (denied/not found).
+- [ ] `/Sales/Details/{id}` shows items, KHR totals with USD equivalents, payment information and print button; cashier cannot open another cashier's sale (denied/not found).
 - [ ] `/Sales/Details/{nonexistent}` returns the friendly 404 page.
 
 ### G. Reports
 
-- [ ] `/Reports` dashboard: today's total/transactions, month totals, 14-day chart/table and 12-month chart include the new sale; top 10 items by quantity/gross; payment mix counts and USD/KHR cash split; low/out-of-stock counts match Inventory.
+- [ ] `/Reports` dashboard: today's total/transactions, month totals, 14-day chart/table and 12-month chart (KHR primary with USD equivalents) include the new sale; top 10 items by quantity/gross; payment mix counts and KHR/USD cash split; low/out-of-stock counts match Inventory.
 - [ ] `/Reports/Range?from=…&to=…`: validate default range, a single day, a custom range; totals equal sum of daily rows; gross − discounts = net; net + tax = collected; average = collected / transactions; top items and payment mix respect the range; invalid ranges (start after end, >366 days, garbage) show validation errors or defaults as designed.
 - [ ] Sales made near local midnight are grouped by the store time zone (`Asia/Phnom_Penh`), not UTC. (Automated tests cover UTC vs +7 boundary.)
 - [ ] Cashier cannot open `/Reports` or `/Reports/Range`.
@@ -534,7 +538,7 @@ Run through this after starting the app against SQL Server (Development profile 
 - **Tax**: one global rate applied to taxable products; prices are tax-exclusive. Multiple tax classes, tax-inclusive pricing or per-line overrides are not implemented.
 - **Discounts**: order-level percentage only (no per-line discounts, coupons, loyalty or fixed-amount discounts). Manual discounts are capped by `MaxManualDiscountPercent` for Manager/Administrator; cashiers cannot discount.
 - **Inventory**: stock is single-location on-hand quantity. No purchase orders, suppliers, goods-receiving workflow, stocktakes or returns/refunds; corrections are audited manual adjustments. Sales are never edited; the schema supports a `SaleStatus.Voided` value but no void/refund UI is included.
-- **Exchange rate**: a single admin-configured KHR-per-USD rate (4 decimal places); totals in KHR are informational and derived at quote/completion time. The rate used is stored on each sale/payment.
+- **Exchange rate**: a single admin-configured KHR-per-USD rate (4 decimal places); all prices and totals are KHR and USD amounts are derived equivalents computed at quote/completion time. The rate used is stored on each sale/payment. Card payments remain USD-only and are authorized for the derived USD total.
 - **Time zone**: business dates, reports, receipt date stamps and dashboard "today" use `Store:TimeZoneId` (default `Asia/Phnom_Penh`). The host must be able to resolve that ID (IANA IDs work on Windows with ICU, which .NET 11 ships).
 - **Users**: administrators create accounts and set initial passwords (no email invites, password reset emails or self-service reset; no two-factor authentication enabled by default). Lockout and security stamps are enabled.
 - **Deployment**: assumes a single web instance or a shared SQL Server; `rowversion` + serializable transactions protect stock across instances. Antiforgery cookies are `SameSite=Strict` and auth cookies `SameSite=Lax`; if hosting behind a reverse proxy on a different site, configure forwarded headers/data protection key persistence and HTTPS termination accordingly. No background job scheduler is needed; startup migration/seeding are opt-in flags.
@@ -546,16 +550,18 @@ Run through this after starting the app against SQL Server (Development profile 
 
 ## Verification notes for this workspace
 
-Performed here (Windows, .NET SDK 11.0.101, Node available, **no SQL Server/LocalDB/Docker installed**):
+Performed here (Windows, .NET SDK 11.0.101, Node available, SQL Server Express at `localhost\SQLEXPRESS`):
 
 - `dotnet build LightWeightPOS.sln` → succeeded, **0 warnings, 0 errors**.
-- `dotnet test LightWeightPOS.sln --no-build` → **102 passed, 0 failed** (unit tests + 4 `WebApplicationFactory` integration smoke tests that run the real startup seeding, Identity login/logout, lockout, antiforgery, checkout quote/complete/retry, stock deduction, sales views, reports and role restrictions against an in-memory EF provider).
-- `dotnet ef migrations add InitialCreate` (dotnet-ef 11.0.1 restored from the local manifest) produced `20261226014606_InitialCreate.cs`; reviewed for the SQL sequence, `rowversion`, unique `CheckoutToken`/`ReceiptNumber` indexes, decimal precision and FK delete behaviour.
+- `dotnet test LightWeightPOS.sln --no-build` → **103 passed, 0 failed** (unit tests + `WebApplicationFactory` integration smoke tests that run the real startup seeding, Identity login/logout, lockout, antiforgery, checkout quote/complete/retry, stock deduction, sales views, reports and role restrictions against an in-memory EF provider).
+- Dropped and recreated `BoreyMartPos` on SQL Server Express; `dotnet ef database update` applied `InitialCreate` then `KhrBaseCurrency`. Verified in `INFORMATION_SCHEMA.COLUMNS` that product `UnitPrice`/`CostPrice` are `decimal(18,0)` and KHR/USD sale/payment columns exist with the expected precision (rates `decimal(18,4)`).
+- Starting the built host in Development against `localhost\SQLEXPRESS` (`BoreyMartPos`) migrated and seeded 3 roles, 3 users, default settings, 6 categories, 26 products (water 3,000 KHR / cost 1,800 KHR, etc.), 232 sample sales and 607 stock movements; sale/payment rows store KHR base amounts plus USD equivalents (145 KHR vs 87 USD payments in the generated mix).
+- Live HTTP smoke against that host (Node `fetch`, admin login with antiforgery): `/Checkout` returned `200` with KHR total markup and `data-cash-currency="Khr"`; `/api/catalog` returned water `unitPriceKhr=3000`, `unitPriceUsd=0.73`, stock 48; `/api/checkout/quote` for 2 × water returned `subtotalKhr=6000`, `taxTotalKhr=600`, `totalKhr=6600`, `totalUsd=1.61` at rate `4100`; `/api/checkout/complete` with KHR cash tender 10,000 returned `200` with receipt `BM-20261228-000001`, `changeAmount=3400`, `changeAmountKhr=3400`, `changeAmountUsd=0.83`; retrying the same token returned the same sale/receipt with no extra stock deduction (stock moved 48 → 46 once); `/Sales/Details/{id}` returned `200` containing the receipt number and KHR total.
 - `node --check` passed for `wwwroot/js/app.js` and `wwwroot/js/checkout.js`.
-- The real built host (`LightWeightPOS.Web.dll`) was started with Kestrel on `http://127.0.0.1:5099` with migrate/seed disabled to probe routing/views without a database: `/Account/Login` returned `200` with the rendered login form and antiforgery token, CSS/JS/favicon returned `200`, anonymous `/` redirected to `/Account/Login`, anonymous `/api/catalog` returned `401 application/problem+json`, and the security headers/CSP were present.
+- Anonymous checks: `/Account/Login` returned `200`, `/Checkout` redirected (`302`), `/api/catalog` returned `401`.
 
-Not performed here (no SQL Server instance available in the sandbox, and no administrator rights to install LocalDB/Docker):
+Not performed here:
 
-- Applying the migration to a real SQL Server, running the seeded startup against SQL Server, and clicking through the checkout/report UI in a live browser with the real database. Follow the [Manual verification checklist](#manual-verification-checklist) after `dotnet ef database update` / first `dotnet run` on a machine with SQL Server.
+- A full browser click-through of the checkout/report UI against the live database. The API/seed/page-response path is verified as above; use the [Manual verification checklist](#manual-verification-checklist) for the UI flows (dialog interactions, KHQR dialog, printing, responsiveness).
 
-Issues found and fixed during verification (for reference): Razor views were relocated from `Web/Views` to `Views` so compiled view identifiers match MVC's lookup; API 401/403 responses now write `application/problem+json`; the custom status-code page now binds the code from the `{id}` route value; `AccountController.Logout` now actually requires authentication (the class-level `[AllowAnonymous]` had overridden its `[Authorize]`); the checkout JS discards stale in-flight KHQR previews when the cart/currency changes; and `PricingEngine` now rounds the unit price before extending line totals.
+Issues found and fixed during verification (for reference): Razor views were relocated from `Web/Views` to `Views` so compiled view identifiers match MVC's lookup; API 401/403 responses now write `application/problem+json`; the custom status-code page now binds the code from the `{id}` route value; `AccountController.Logout` now actually requires authentication (the class-level `[AllowAnonymous]` had overridden its `[Authorize]`); the checkout JS discards stale in-flight KHQR previews when the cart/currency changes; `PricingEngine` now rounds the unit price before extending line totals; and `SqlReceiptNumberGenerator` now executes `SELECT NEXT VALUE FOR dbo.[ReceiptNumberSequence]` directly on the current connection/transaction because EF's `SqlQueryRaw` wrapper (`SELECT TOP(2) ... FROM (SELECT NEXT VALUE FOR ...)`) is rejected by SQL Server (error 11719).

@@ -69,30 +69,30 @@
             <div>
                 <p class="eyebrow">Money</p>
                 <h2 id="pricing-heading">Price and tax</h2>
-                <p class="card-subtitle">Prices are entered in USD. KHR totals are computed at checkout from the store exchange rate.</p>
+                <p class="card-subtitle">Prices are entered in KHR (whole riel), the store's base currency. USD equivalents are shown at checkout using the store exchange rate.</p>
             </div>
         </div>
         <div class="form-grid">
             <div class="field">
-                <label asp-for="UnitPriceUsd"></label>
+                <label asp-for="UnitPriceKhr"></label>
                 <div class="money-input">
-                    <span aria-hidden="true">$</span>
-                    <input asp-for="UnitPriceUsd" class="form-control" type="number" step="0.01" min="0.01" inputmode="decimal" autocomplete="off" />
-                    <small>USD</small>
+                    <span aria-hidden="true">៛</span>
+                    <input asp-for="UnitPriceKhr" class="form-control" type="number" step="1" min="1" inputmode="numeric" autocomplete="off" />
+                    <small>KHR</small>
                 </div>
-                <span asp-validation-for="UnitPriceUsd" class="field-error"></span>
-                <p class="field-hint">Selling price for one unit, before tax.</p>
+                <span asp-validation-for="UnitPriceKhr" class="field-error"></span>
+                <p class="field-hint">Selling price for one unit in whole riel, before tax.</p>
             </div>
 
             <div class="field">
-                <label asp-for="CostPriceUsd"></label>
+                <label asp-for="CostPriceKhr"></label>
                 <div class="money-input">
-                    <span aria-hidden="true">$</span>
-                    <input asp-for="CostPriceUsd" class="form-control" type="number" step="0.01" min="0" inputmode="decimal" autocomplete="off" />
-                    <small>USD</small>
+                    <span aria-hidden="true">៛</span>
+                    <input asp-for="CostPriceKhr" class="form-control" type="number" step="1" min="0" inputmode="numeric" autocomplete="off" />
+                    <small>KHR</small>
                 </div>
-                <span asp-validation-for="CostPriceUsd" class="field-error"></span>
-                <p class="field-hint">Used for inventory value. Enter 0 if unknown.</p>
+                <span asp-validation-for="CostPriceKhr" class="field-error"></span>
+                <p class="field-hint">Used for inventory value, in whole riel. Enter 0 if unknown.</p>
             </div>
 
             <div class="field field-span-2">

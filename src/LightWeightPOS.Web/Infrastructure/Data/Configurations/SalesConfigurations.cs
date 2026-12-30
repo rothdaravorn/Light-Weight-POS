@@ -17,13 +17,16 @@ public sealed class SaleConfiguration : IEntityTypeConfiguration<Sale>
         builder.Property(s => s.Status).HasConversion<int>().IsRequired();
         builder.Property(s => s.CreatedAtUtc).IsRequired();
 
+        builder.Property(s => s.SubtotalKhr).HasPrecision(18, 2);
         builder.Property(s => s.SubtotalUsd).HasPrecision(18, 2);
         builder.Property(s => s.DiscountPercent).HasPrecision(5, 2);
+        builder.Property(s => s.DiscountTotalKhr).HasPrecision(18, 2);
         builder.Property(s => s.DiscountTotalUsd).HasPrecision(18, 2);
         builder.Property(s => s.TaxRatePercent).HasPrecision(5, 2);
+        builder.Property(s => s.TaxTotalKhr).HasPrecision(18, 2);
         builder.Property(s => s.TaxTotalUsd).HasPrecision(18, 2);
-        builder.Property(s => s.TotalUsd).HasPrecision(18, 2);
         builder.Property(s => s.TotalKhr).HasPrecision(18, 2);
+        builder.Property(s => s.TotalUsd).HasPrecision(18, 2);
         builder.Property(s => s.ExchangeRateKhrPerUsd).HasPrecision(18, 4);
 
         builder.HasIndex(s => s.ReceiptNumber).IsUnique();
@@ -49,8 +52,8 @@ public sealed class SaleItemConfiguration : IEntityTypeConfiguration<SaleItem>
         builder.Property(i => i.ProductName).HasMaxLength(120).IsRequired();
         builder.Property(i => i.Sku).HasMaxLength(32).IsRequired();
         builder.Property(i => i.Barcode).HasMaxLength(32).IsRequired();
-        builder.Property(i => i.UnitPriceUsd).HasPrecision(18, 2);
-        builder.Property(i => i.LineTotalUsd).HasPrecision(18, 2);
+        builder.Property(i => i.UnitPriceKhr).HasPrecision(18, 2);
+        builder.Property(i => i.LineTotalKhr).HasPrecision(18, 2);
         builder.Property(i => i.Quantity).IsRequired();
 
         builder.HasIndex(i => i.SaleId);
@@ -82,9 +85,11 @@ public sealed class PaymentConfiguration : IEntityTypeConfiguration<Payment>
         builder.Property(p => p.ExternalReference).HasMaxLength(128);
         builder.Property(p => p.QrPayload).HasMaxLength(512);
 
+        builder.Property(p => p.AmountKhr).HasPrecision(18, 2);
         builder.Property(p => p.AmountUsd).HasPrecision(18, 2);
         builder.Property(p => p.AmountTendered).HasPrecision(18, 2);
         builder.Property(p => p.ChangeAmount).HasPrecision(18, 2);
+        builder.Property(p => p.ChangeAmountKhr).HasPrecision(18, 2);
         builder.Property(p => p.ChangeAmountUsd).HasPrecision(18, 2);
         builder.Property(p => p.ExchangeRateKhrPerUsd).HasPrecision(18, 4);
 

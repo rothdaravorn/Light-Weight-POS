@@ -17,19 +17,32 @@ public sealed class Sale
     public DateTime CreatedAtUtc { get; set; }
     public SaleStatus Status { get; set; } = SaleStatus.Completed;
 
-    /// <summary>Merchandise subtotal before order-level discount and before tax.</summary>
-    public decimal SubtotalUsd { get; set; }
+    /// <summary>Merchandise subtotal in KHR (base currency), before order-level discount and before tax.</summary>
+    public decimal SubtotalKhr { get; set; }
     public decimal DiscountPercent { get; set; }
-    public decimal DiscountTotalUsd { get; set; }
+
+    /// <summary>Order discount amount in KHR (base currency).</summary>
+    public decimal DiscountTotalKhr { get; set; }
 
     public decimal TaxRatePercent { get; set; }
+
+    /// <summary>Tax amount in KHR (base currency).</summary>
+    public decimal TaxTotalKhr { get; set; }
+
+    /// <summary>Final amount charged in KHR (base currency): subtotal - discount + tax.</summary>
+    public decimal TotalKhr { get; set; }
+
+    /// <summary>USD equivalent of <see cref="SubtotalKhr"/> using the exchange rate captured at sale time.</summary>
+    public decimal SubtotalUsd { get; set; }
+
+    /// <summary>USD equivalent of <see cref="DiscountTotalKhr"/> using the exchange rate captured at sale time.</summary>
+    public decimal DiscountTotalUsd { get; set; }
+
+    /// <summary>USD equivalent of <see cref="TaxTotalKhr"/> using the exchange rate captured at sale time.</summary>
     public decimal TaxTotalUsd { get; set; }
 
-    /// <summary>Final amount charged in USD (subtotal - discount + tax).</summary>
+    /// <summary>USD equivalent of <see cref="TotalKhr"/> using the exchange rate captured at sale time.</summary>
     public decimal TotalUsd { get; set; }
-
-    /// <summary>KHR equivalent of TotalUsd using the exchange rate captured at sale time.</summary>
-    public decimal TotalKhr { get; set; }
 
     public decimal ExchangeRateKhrPerUsd { get; set; }
 

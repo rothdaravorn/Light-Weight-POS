@@ -160,13 +160,16 @@ public sealed partial class CheckoutService
                     CashierId = cashierId,
                     CreatedAtUtc = now.UtcDateTime,
                     Status = SaleStatus.Completed,
+                    SubtotalKhr = priced.Quote.SubtotalKhr,
                     SubtotalUsd = priced.Quote.SubtotalUsd,
                     DiscountPercent = priced.Quote.DiscountPercent,
+                    DiscountTotalKhr = priced.Quote.DiscountTotalKhr,
                     DiscountTotalUsd = priced.Quote.DiscountTotalUsd,
                     TaxRatePercent = priced.Quote.TaxRatePercent,
+                    TaxTotalKhr = priced.Quote.TaxTotalKhr,
                     TaxTotalUsd = priced.Quote.TaxTotalUsd,
-                    TotalUsd = priced.Quote.TotalUsd,
                     TotalKhr = priced.Quote.TotalKhr,
+                    TotalUsd = priced.Quote.TotalUsd,
                     ExchangeRateKhrPerUsd = priced.Quote.ExchangeRateKhrPerUsd,
                     Payment = payment
                 };
@@ -180,8 +183,8 @@ public sealed partial class CheckoutService
                         Sku = line.Product.Sku,
                         Barcode = line.Product.Barcode,
                         Quantity = line.Quantity,
-                        UnitPriceUsd = line.UnitPriceUsd,
-                        LineTotalUsd = line.LineTotalUsd,
+                        UnitPriceKhr = line.UnitPriceKhr,
+                        LineTotalKhr = line.LineTotalKhr,
                         IsTaxable = line.Product.IsTaxable
                     });
                 }
@@ -217,10 +220,11 @@ public sealed partial class CheckoutService
                 await _db.SaveChangesAsync(cancellationToken);
 
                 _logger.LogInformation(
-                    "Sale {ReceiptNumber} completed by {CashierId}: {Method}, {TotalUsd} USD, {ItemLines} lines.",
+                    "Sale {ReceiptNumber} completed by {CashierId}: {Method}, {TotalKhr} KHR ({TotalUsd} USD), {ItemLines} lines.",
                     sale.ReceiptNumber,
                     cashierId,
                     sale.Payment!.Method,
+                    sale.TotalKhr,
                     sale.TotalUsd,
                     sale.Items.Count);
 
@@ -370,7 +374,11 @@ public sealed partial class CheckoutService
         }).ToList();
 
         var pricing = PricingEngine.Calculate(pricingInputs, discount, settings.TaxRatePercent);
-        var totalKhr = Money.ToKhr(pricing.TotalUsd, settings.ExchangeRateKhrPerUsd);
+        var exchangeRate = settings.ExchangeRateKhrPerUsd;
+        var subtotalUsd = Money.ToUsd(pricing.SubtotalKhr, exchangeRate);
+        var discountTotalUsd = Money.ToUsd(pricing.DiscountTotalKhr, exchangeRate);
+        var taxTotalUsd = Money.ToUsd(pricing.TaxTotalKhr, exchangeRate);
+        var totalUsd = Money.ToUsd(pricing.TotalKhr, exchangeRate);
 
         var quoteLines = new List<CheckoutQuoteItem>(merged.Count);
         var cartLines = new List<CartLine>(merged.Count);
@@ -378,28 +386,35 @@ public sealed partial class CheckoutService
         {
             var product = byId[merged[i].ProductId];
             var pricedLine = pricing.Lines[i];
+            var unitPriceUsd = Money.ToUsd(pricedLine.UnitPriceKhr, exchangeRate);
+            var lineTotalUsd = Money.ToUsd(pricedLine.LineTotalKhr, exchangeRate);
             quoteLines.Add(new CheckoutQuoteItem(
                 product.Id,
                 product.Name,
                 product.Sku,
                 product.IsTaxable,
-                pricedLine.UnitPriceUsd,
+                pricedLine.UnitPriceKhr,
+                unitPriceUsd,
                 pricedLine.Quantity,
                 product.StockQuantity,
-                pricedLine.LineTotalUsd));
-            cartLines.Add(new CartLine(product, pricedLine.Quantity, pricedLine.UnitPriceUsd, pricedLine.LineTotalUsd));
+                pricedLine.LineTotalKhr,
+                lineTotalUsd));
+            cartLines.Add(new CartLine(product, pricedLine.Quantity, pricedLine.UnitPriceKhr, pricedLine.LineTotalKhr));
         }
 
         var quote = new CheckoutQuote(
             quoteLines,
-            pricing.SubtotalUsd,
+            pricing.SubtotalKhr,
+            subtotalUsd,
             pricing.DiscountPercent,
-            pricing.DiscountTotalUsd,
+            pricing.DiscountTotalKhr,
+            discountTotalUsd,
             pricing.TaxRatePercent,
-            pricing.TaxTotalUsd,
-            pricing.TotalUsd,
-            totalKhr,
-            settings.ExchangeRateKhrPerUsd);
+            pricing.TaxTotalKhr,
+            taxTotalUsd,
+            pricing.TotalKhr,
+            totalUsd,
+            exchangeRate);
 
         return new PricedCart(quote, cartLines);
     }
@@ -422,6 +437,7 @@ public sealed partial class CheckoutService
             Method = request.Method,
             Status = PaymentStatus.Captured,
             Currency = request.Currency,
+            AmountKhr = quote.TotalKhr,
             AmountUsd = quote.TotalUsd,
             ExchangeRateKhrPerUsd = quote.ExchangeRateKhrPerUsd,
             PaidAtUtc = now.UtcDateTime
@@ -484,6 +500,7 @@ public sealed partial class CheckoutService
             }
 
             payment.ChangeAmountUsd = change;
+            payment.ChangeAmountKhr = Money.ToKhr(change, quote.ExchangeRateKhrPerUsd);
         }
         else
         {
@@ -503,6 +520,7 @@ public sealed partial class CheckoutService
                     $"Cash received is less than the {due.ToString("N0", CultureInfo.InvariantCulture)} KHR due.");
             }
 
+            payment.ChangeAmountKhr = change;
             payment.ChangeAmountUsd = Money.ToUsd(change, quote.ExchangeRateKhrPerUsd);
         }
 
@@ -532,6 +550,7 @@ public sealed partial class CheckoutService
         payment.Provider = "KHQR dynamic (manual confirmation)";
         payment.AmountTendered = amount;
         payment.ChangeAmount = 0m;
+        payment.ChangeAmountKhr = 0m;
         payment.ChangeAmountUsd = 0m;
         payment.ExternalReference = billNumber;
         payment.QrPayload = payload;
@@ -547,6 +566,7 @@ public sealed partial class CheckoutService
         payment.Currency = CurrencyCode.Usd;
         payment.AmountTendered = quote.TotalUsd;
         payment.ChangeAmount = 0m;
+        payment.ChangeAmountKhr = 0m;
         payment.ChangeAmountUsd = 0m;
 
         if (_cardGateway.IsConfigured)
@@ -651,19 +671,25 @@ public sealed partial class CheckoutService
             sale.Id,
             sale.ReceiptNumber,
             sale.CreatedAtUtc,
-            sale.TotalUsd,
-            sale.TotalKhr,
+            sale.SubtotalKhr,
+            sale.SubtotalUsd,
+            sale.DiscountTotalKhr,
             sale.DiscountTotalUsd,
+            sale.TaxTotalKhr,
             sale.TaxTotalUsd,
+            sale.TotalKhr,
+            sale.TotalUsd,
             new CompletedPaymentInfo(
                 payment.Method,
                 payment.Currency,
                 payment.Provider,
                 payment.ExternalReference ?? string.Empty,
                 payment.QrPayload,
+                payment.AmountKhr,
                 payment.AmountUsd,
                 payment.AmountTendered,
                 payment.ChangeAmount,
+                payment.ChangeAmountKhr,
                 payment.ChangeAmountUsd));
     }
 
@@ -675,5 +701,5 @@ public sealed partial class CheckoutService
 
     private sealed record PricedCart(CheckoutQuote Quote, IReadOnlyList<CartLine> Lines);
 
-    private sealed record CartLine(Product Product, int Quantity, decimal UnitPriceUsd, decimal LineTotalUsd);
+    private sealed record CartLine(Product Product, int Quantity, decimal UnitPriceKhr, decimal LineTotalKhr);
 }

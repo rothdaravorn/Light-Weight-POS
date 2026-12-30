@@ -57,7 +57,7 @@
     <section class="card kpi-card" aria-label="Inventory value at cost">
         <span class="kpi-icon kpi-icon-blue">@await Html.PartialAsync("_Icon", "coins")</span>
         <span class="kpi-label">Stock value at cost</span>
-        <strong class="kpi-value kpi-value-sm">@Display.Usd(overview.InventoryValueAtCostUsd)</strong>
+        <strong class="kpi-value kpi-value-sm">@Display.Khr(overview.InventoryValueAtCostKhr)</strong>
         <span class="kpi-note">Active stock × unit cost</span>
     </section>
 </div>
@@ -131,7 +131,7 @@
                             <td>@row.CategoryName</td>
                             <td class="num"><strong class="stock-number">@Display.Number(row.StockQuantity)</strong></td>
                             <td class="num">@Display.Number(row.ReorderThreshold)</td>
-                            <td class="num">@Display.Usd(row.CostPriceUsd)</td>
+                            <td class="num">@Display.Khr(row.CostPriceKhr)</td>
                             <td><span class="@Display.StockBadgeClass(row.StockStatus)">@Display.StockLabel(row.StockStatus)</span></td>
                             <td class="col-actions">
                                 <a class="btn btn-sm btn-secondary" asp-action="Adjust" asp-route-id="@row.ProductId">

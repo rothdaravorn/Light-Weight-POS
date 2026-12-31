@@ -1,3 +1,5 @@
+using LightWeightPOS.Application.Branches;
+
 namespace LightWeightPOS.Application.Reports;
 
 public sealed record DashboardKpis(
@@ -51,6 +53,9 @@ public sealed record PaymentMixRow(
 
 public sealed class DashboardReport
 {
+    public long? BranchFilterId { get; set; }
+    public string? BranchFilterName { get; set; }
+    public IReadOnlyList<BranchOption> Branches { get; set; } = [];
     public string GeneratedAtLocalLabel { get; init; } = string.Empty;
     public string LocalTodayLabel { get; init; } = string.Empty;
     public string MonthLabel { get; init; } = string.Empty;

@@ -16,6 +16,7 @@
         {
             ["search"] = filter.Search,
             ["categoryId"] = filter.CategoryId?.ToString(CultureInfo.InvariantCulture),
+            ["branchId"] = filter.BranchId?.ToString(CultureInfo.InvariantCulture),
             ["status"] = statusValue,
             ["lowStock"] = filter.LowStockOnly ? "true" : null
         }
@@ -56,6 +57,16 @@
                 @foreach (var category in Model.Categories)
                 {
                     <option value="@category.Id" selected="@(filter.CategoryId == category.Id)">@category.Name@(category.IsActive ? "" : " (inactive)")</option>
+                }
+            </select>
+        </div>
+        <div class="field">
+            <label for="product-filter-branch">Branch</label>
+            <select id="product-filter-branch" name="branchId" class="form-control">
+                <option value="">All branches</option>
+                @foreach (var branch in Model.Branches)
+                {
+                    <option value="@branch.Id" selected="@(filter.BranchId == branch.Id)">@branch.Name@(branch.IsActive ? "" : " (inactive)")</option>
                 }
             </select>
         </div>
@@ -106,6 +117,7 @@
                     <tr>
                         <th scope="col">Product</th>
                         <th scope="col">Category</th>
+                        <th scope="col">Branch</th>
                         <th scope="col" class="num">Price</th>
                         <th scope="col">Stock</th>
                         <th scope="col">Tax</th>
@@ -119,9 +131,19 @@
                         var stockStatus = CatalogService.StockStatus(item.StockQuantity, item.ReorderThreshold);
                         <tr>
                             <td>
-                                <div class="item-cell">
-                                    <strong>@item.Name</strong>
-                                    <small>SKU @item.Sku · Barcode @item.Barcode</small>
+                                <div class="item-cell item-cell-with-photo">
+                                    @if (!string.IsNullOrWhiteSpace(item.ImagePath))
+                                    {
+                                        <img class="product-photo-thumb-sm" src="@Url.Content("~/" + item.ImagePath)" alt="" width="36" height="36" loading="lazy" />
+                                    }
+                                    else
+                                    {
+                                        <span class="product-photo-thumb-sm product-photo-thumb-empty" aria-hidden="true">@await Html.PartialAsync("_Icon", "box")</span>
+                                    }
+                                    <span class="item-cell-text">
+                                        <strong>@item.Name</strong>
+                                        <small>SKU @item.Sku · Barcode @item.Barcode</small>
+                                    </span>
                                 </div>
                             </td>
                             <td>
@@ -129,6 +151,16 @@
                                 @if (!item.CategoryIsActive)
                                 {
                                     <span class="badge badge-warning">Category inactive</span>
+                                }
+                            </td>
+                            <td>
+                                @if (string.IsNullOrWhiteSpace(item.BranchName))
+                                {
+                                    <span class="badge badge-neutral">All branches</span>
+                                }
+                                else
+                                {
+                                    <span>@item.BranchName</span>
                                 }
                             </td>
                             <td class="num">

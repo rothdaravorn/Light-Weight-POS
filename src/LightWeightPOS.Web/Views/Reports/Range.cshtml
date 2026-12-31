@@ -31,6 +31,16 @@
             <label for="report-to">To date</label>
             <input id="report-to" type="date" name="to" value="@toValue" class="form-control" required />
         </div>
+        <div class="field">
+            <label for="report-branch">Branch</label>
+            <select id="report-branch" name="branchId" class="form-control">
+                <option value="">All branches</option>
+                @foreach (var branch in Model.Branches)
+                {
+                    <option value="@branch.Id" selected="@(Model.BranchId == branch.Id)">@branch.Name@(branch.IsActive ? "" : " (inactive)")</option>
+                }
+            </select>
+        </div>
         <div class="filter-actions">
             <button type="submit" class="btn btn-primary">
                 @await Html.PartialAsync("_Icon", "chart")
@@ -56,6 +66,7 @@
         <div>
             <p class="eyebrow">Report window</p>
             <strong>@report.FromLabel – @report.ToLabel</strong>
+            <span class="report-branch-label">@(string.IsNullOrWhiteSpace(Model.BranchName) ? "All branches" : Model.BranchName)</span>
         </div>
         <div class="report-banner-meta">
             <span>@report.Transactions @(report.Transactions == 1 ? "sale" : "sales")</span>

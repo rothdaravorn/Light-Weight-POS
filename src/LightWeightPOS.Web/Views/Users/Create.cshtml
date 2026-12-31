@@ -34,6 +34,13 @@
         </div>
 
         <div class="field">
+            <label asp-for="Phone"></label>
+            <input asp-for="Phone" class="form-control" type="tel" autocomplete="off" maxlength="25" placeholder="e.g. 012 345 678" />
+            <span asp-validation-for="Phone" class="field-error"></span>
+            <p class="field-hint">Optional. Team members can sign in with this phone number instead of their email.</p>
+        </div>
+
+        <div class="field">
             <label asp-for="Role"></label>
             <select asp-for="Role" asp-items="roleItems" class="form-control"></select>
             <span asp-validation-for="Role" class="field-error"></span>
@@ -55,7 +62,7 @@
 
         <div class="callout callout-info">
             @await Html.PartialAsync("_Icon", "shield")
-            <p><strong>Password rules:</strong> at least 10 characters with uppercase, lowercase, a number and a symbol. Five failed sign-in attempts lock the account for five minutes.</p>
+            <p><strong>Password rules:</strong> the password policy configured in Settings applies (length and required character types). Failed sign-in attempts lock the account for the configured lockout period.</p>
         </div>
 
         <div class="form-actions">

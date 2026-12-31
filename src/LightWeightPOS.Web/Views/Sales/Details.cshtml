@@ -38,8 +38,19 @@
 
     <article class="receipt-card" aria-label="Receipt @Model.ReceiptNumber">
         <header class="receipt-head">
-            <div class="receipt-store-mark" aria-hidden="true">@Display.Initials(Model.StoreName)</div>
+            @if (!string.IsNullOrWhiteSpace(Model.LogoPath))
+            {
+                <img class="receipt-logo" src="@Url.Content("~/" + Model.LogoPath)" alt="Store logo" width="64" height="64" />
+            }
+            else
+            {
+                <div class="receipt-store-mark" aria-hidden="true">@Display.Initials(Model.StoreName)</div>
+            }
             <h2 class="receipt-store">@Model.StoreName</h2>
+            @if (!string.IsNullOrWhiteSpace(Model.BranchName))
+            {
+                <p class="receipt-branch">@Model.BranchName</p>
+            }
             @if (!string.IsNullOrWhiteSpace(Model.StoreAddress))
             {
                 <p>@Model.StoreAddress</p>
@@ -55,6 +66,10 @@
         <dl class="receipt-meta">
             <div><dt>Receipt</dt><dd>@Model.ReceiptNumber</dd></div>
             <div><dt>Date</dt><dd>@Model.CreatedAtLocal</dd></div>
+            @if (!string.IsNullOrWhiteSpace(Model.BranchName))
+            {
+                <div><dt>Branch</dt><dd>@Model.BranchName</dd></div>
+            }
             <div><dt>Cashier</dt><dd>@Model.CashierName</dd></div>
             <div><dt>Payment</dt><dd>@Display.PaymentMethodLabel(payment.Method) · @Display.PaymentStatusLabel(payment.Status)</dd></div>
         </dl>
@@ -97,7 +112,10 @@
                     <dd>−@Display.Khr(Model.DiscountTotalKhr)</dd>
                 </div>
             }
-            <div><dt>Tax (@Model.TaxRatePercent.ToString("0.##", CultureInfo.InvariantCulture)%)</dt><dd>@Display.Khr(Model.TaxTotalKhr)</dd></div>
+            @if (Model.TaxTotalKhr > 0m)
+            {
+                <div><dt>Tax (@Model.TaxRatePercent.ToString("0.##", CultureInfo.InvariantCulture)%)</dt><dd>@Display.Khr(Model.TaxTotalKhr)</dd></div>
+            }
             <div class="receipt-grand-total"><dt>Total</dt><dd>@Display.Khr(Model.TotalKhr)</dd></div>
             <div class="receipt-khr"><dt>Total in USD</dt><dd>@Display.Usd(Model.TotalUsd)</dd></div>
             <div class="receipt-rate"><dt>Exchange rate</dt><dd>1 USD = @Display.Number(Model.ExchangeRateKhrPerUsd) KHR</dd></div>

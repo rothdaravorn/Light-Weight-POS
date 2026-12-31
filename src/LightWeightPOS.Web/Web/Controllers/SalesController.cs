@@ -1,5 +1,6 @@
 ﻿using LightWeightPOS.Web.Helpers;
 using System.Security.Claims;
+using LightWeightPOS.Application.Branches;
 using LightWeightPOS.Application.Sales;
 using LightWeightPOS.Authorization;
 using LightWeightPOS.Domain.Enums;
@@ -13,10 +14,12 @@ namespace LightWeightPOS.Web.Controllers;
 public sealed class SalesController : AppController
 {
     private readonly SalesService _sales;
+    private readonly BranchService _branches;
 
-    public SalesController(SalesService sales)
+    public SalesController(SalesService sales, BranchService branches)
     {
         _sales = sales;
+        _branches = branches;
     }
 
     [HttpGet]
@@ -25,6 +28,7 @@ public sealed class SalesController : AppController
         DateTime? from,
         DateTime? to,
         PaymentMethod? method,
+        long? branchId = null,
         int page = 1,
         CancellationToken cancellationToken = default)
     {
@@ -44,6 +48,7 @@ public sealed class SalesController : AppController
             FromDate = from?.Date,
             ToDate = to?.Date,
             PaymentMethod = method,
+            BranchId = branchId is > 0 ? branchId : null,
             Page = page < 1 ? 1 : page,
             PageSize = 12
         };
@@ -54,7 +59,8 @@ public sealed class SalesController : AppController
             Data = data,
             Filter = filter,
             CanViewAll = canViewAll,
-            DateError = dateError
+            DateError = dateError,
+            Branches = await _branches.GetOptionsAsync(cancellationToken: cancellationToken)
         });
     }
 

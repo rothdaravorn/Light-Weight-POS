@@ -71,6 +71,11 @@ internal sealed class PosAppFactory : WebApplicationFactory<Program>
             services.AddScoped<ITransactionCoordinator, NoOpTransactionCoordinator>();
             services.RemoveAll<IReceiptNumberGenerator>();
             services.AddSingleton<IReceiptNumberGenerator, FixedReceiptNumberGenerator>();
+
+            // CAPTCHA challenge storage is replaced with an always-valid test double so smoke
+            // tests can exercise the rest of the sign-in pipeline without reading images.
+            services.RemoveAll<LightWeightPOS.Application.Security.ICaptchaService>();
+            services.AddSingleton<LightWeightPOS.Application.Security.ICaptchaService, AlwaysValidCaptchaService>();
         });
     }
 }
@@ -173,7 +178,8 @@ public sealed class WebAppSmokeTests
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         Assert.Equal(6, await db.Categories.CountAsync());
-        Assert.Equal(26, await db.Products.CountAsync());
+        Assert.Equal(33, await db.Products.CountAsync());
+        Assert.All(await db.Products.ToListAsync(), product => Assert.False(string.IsNullOrWhiteSpace(product.ImagePath)));
         Assert.Equal(3, await db.Users.CountAsync());
         Assert.Equal(1, await db.StoreSettings.CountAsync());
         Assert.True(await db.Products.CountAsync(p => p.StockQuantity == 0) >= 1);

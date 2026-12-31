@@ -16,7 +16,7 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261228062006_KhrBaseCurrency";
+    public override string LastMigrationId => "20261231021824_AddBranchScopingAndStoreLogo";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -105,6 +105,134 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                     .HasFilter("[NormalizedUserName] IS NOT NULL");
 
                 b.ToTable("AspNetUsers");
+            });
+
+        modelBuilder.Entity("LightWeightPOS.Domain.Entities.AuditLog", b =>
+            {
+                var id = b.Property<long>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bigint");
+
+                SqlServerPropertyBuilderExtensions.UseIdentityColumn(id);
+
+                b.Property<string>("Action")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("nvarchar(100)");
+
+                b.Property<string>("ActorEmail")
+                    .HasMaxLength(255)
+                    .HasColumnType("nvarchar(255)");
+
+                b.Property<string>("ActorName")
+                    .HasMaxLength(100)
+                    .HasColumnType("nvarchar(100)");
+
+                b.Property<string>("ActorRole")
+                    .HasMaxLength(50)
+                    .HasColumnType("nvarchar(50)");
+
+                b.Property<string>("ActorUserId")
+                    .HasMaxLength(450)
+                    .HasColumnType("nvarchar(450)");
+
+                b.Property<string>("Category")
+                    .IsRequired()
+                    .HasMaxLength(50)
+                    .HasColumnType("nvarchar(50)");
+
+                b.Property<string>("Details")
+                    .HasMaxLength(1000)
+                    .HasColumnType("nvarchar(1000)");
+
+                b.Property<string>("FailureReason")
+                    .HasMaxLength(1000)
+                    .HasColumnType("nvarchar(1000)");
+
+                b.Property<string>("IpAddress")
+                    .HasMaxLength(45)
+                    .HasColumnType("nvarchar(45)");
+
+                b.Property<string>("NewValuesJson")
+                    .HasMaxLength(4000)
+                    .HasColumnType("nvarchar(4000)");
+
+                b.Property<DateTime>("OccurredAtUtc")
+                    .HasColumnType("datetime2");
+
+                b.Property<string>("OldValuesJson")
+                    .HasMaxLength(4000)
+                    .HasColumnType("nvarchar(4000)");
+
+                b.Property<string>("Outcome")
+                    .IsRequired()
+                    .HasColumnType("nvarchar(max)");
+
+                b.Property<string>("TargetId")
+                    .HasMaxLength(50)
+                    .HasColumnType("nvarchar(50)");
+
+                b.Property<string>("TargetName")
+                    .HasMaxLength(255)
+                    .HasColumnType("nvarchar(255)");
+
+                b.Property<string>("TargetType")
+                    .HasMaxLength(50)
+                    .HasColumnType("nvarchar(50)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("ActorRole");
+
+                b.HasIndex("ActorUserId");
+
+                b.HasIndex("Category");
+
+                b.HasIndex("OccurredAtUtc");
+
+                b.ToTable("AuditLogs");
+            });
+
+        modelBuilder.Entity("LightWeightPOS.Domain.Entities.Branch", b =>
+            {
+                var id = b.Property<long>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bigint");
+
+                SqlServerPropertyBuilderExtensions.UseIdentityColumn(id);
+
+                b.Property<string>("Address")
+                    .HasMaxLength(255)
+                    .HasColumnType("nvarchar(255)");
+
+                b.Property<DateTime>("CreatedAtUtc")
+                    .HasColumnType("datetime2");
+
+                b.Property<string>("Description")
+                    .HasMaxLength(255)
+                    .HasColumnType("nvarchar(255)");
+
+                b.Property<bool>("IsActive")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bit")
+                    .HasDefaultValue(true);
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("nvarchar(100)");
+
+                b.Property<DateTime?>("UpdatedAtUtc")
+                    .HasColumnType("datetime2");
+
+                b.HasKey("Id");
+
+                b.HasIndex("IsActive");
+
+                b.HasIndex("Name")
+                    .IsUnique();
+
+                b.ToTable("Branches");
             });
 
         modelBuilder.Entity("LightWeightPOS.Domain.Entities.Category", b =>
@@ -227,6 +355,9 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(32)
                     .HasColumnType("nvarchar(32)");
 
+                b.Property<long?>("BranchId")
+                    .HasColumnType("bigint");
+
                 b.Property<int>("CategoryId")
                     .HasColumnType("int");
 
@@ -236,6 +367,10 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<DateTime>("CreatedAtUtc")
                     .HasColumnType("datetime2");
+
+                b.Property<string>("ImagePath")
+                    .HasMaxLength(255)
+                    .HasColumnType("nvarchar(255)");
 
                 b.Property<bool>("IsActive")
                     .ValueGeneratedOnAdd()
@@ -281,6 +416,8 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("Barcode")
                     .IsUnique();
 
+                b.HasIndex("BranchId");
+
                 b.HasIndex("CategoryId");
 
                 b.HasIndex("IsActive");
@@ -302,6 +439,9 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("bigint");
 
                 SqlServerPropertyBuilderExtensions.UseIdentityColumn(id);
+
+                b.Property<long?>("BranchId")
+                    .HasColumnType("bigint");
 
                 b.Property<string>("CashierId")
                     .IsRequired()
@@ -377,6 +517,8 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("ReceiptNumber")
                     .IsUnique();
+
+                b.HasIndex("BranchId", "CreatedAtUtc");
 
                 b.HasIndex("Status", "CreatedAtUtc");
 
@@ -535,9 +677,48 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(25)
                     .HasColumnType("nvarchar(25)");
 
+                b.Property<int>("LockoutMinutes")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("int")
+                    .HasDefaultValue(5);
+
+                b.Property<string>("LogoPath")
+                    .HasMaxLength(255)
+                    .HasColumnType("nvarchar(255)");
+
+                b.Property<int>("MaxFailedLoginAttempts")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("int")
+                    .HasDefaultValue(5);
+
                 b.Property<decimal>("MaxManualDiscountPercent")
                     .HasPrecision(5, 2)
                     .HasColumnType("decimal(5,2)");
+
+                b.Property<int>("PasswordMinLength")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("int")
+                    .HasDefaultValue(10);
+
+                b.Property<bool>("PasswordRequireDigit")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bit")
+                    .HasDefaultValue(true);
+
+                b.Property<bool>("PasswordRequireLowercase")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bit")
+                    .HasDefaultValue(true);
+
+                b.Property<bool>("PasswordRequireNonAlphanumeric")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bit")
+                    .HasDefaultValue(true);
+
+                b.Property<bool>("PasswordRequireUppercase")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bit")
+                    .HasDefaultValue(true);
 
                 b.Property<string>("Phone")
                     .IsRequired()
@@ -548,6 +729,11 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasMaxLength(160)
                     .HasColumnType("nvarchar(160)");
+
+                b.Property<string>("ReceiptNumberFormat")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .HasColumnType("nvarchar(64)");
 
                 b.Property<string>("ReceiptPrefix")
                     .IsRequired()
@@ -717,22 +903,36 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("LightWeightPOS.Domain.Entities.Product", b =>
             {
+                b.HasOne("LightWeightPOS.Domain.Entities.Branch", "Branch")
+                    .WithMany()
+                    .HasForeignKey("BranchId")
+                    .OnDelete(DeleteBehavior.SetNull);
+
                 b.HasOne("LightWeightPOS.Domain.Entities.Category", "Category")
                     .WithMany("Products")
                     .HasForeignKey("CategoryId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
 
+                b.Navigation("Branch");
+
                 b.Navigation("Category");
             });
 
         modelBuilder.Entity("LightWeightPOS.Domain.Entities.Sale", b =>
             {
+                b.HasOne("LightWeightPOS.Domain.Entities.Branch", "Branch")
+                    .WithMany()
+                    .HasForeignKey("BranchId")
+                    .OnDelete(DeleteBehavior.SetNull);
+
                 b.HasOne("LightWeightPOS.Domain.Entities.ApplicationUser", "Cashier")
                     .WithMany()
                     .HasForeignKey("CashierId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
+
+                b.Navigation("Branch");
 
                 b.Navigation("Cashier");
             });

@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using LightWeightPOS.Application.Branches;
 using LightWeightPOS.Application.Inventory;
 
 namespace LightWeightPOS.Web.ViewModels;
@@ -7,6 +8,7 @@ public sealed class InventoryIndexViewModel
 {
     public required InventoryOverview Overview { get; init; }
     public required InventoryFilter Filter { get; init; }
+    public IReadOnlyList<BranchOption> Branches { get; init; } = [];
 }
 
 public sealed class InventoryAdjustViewModel

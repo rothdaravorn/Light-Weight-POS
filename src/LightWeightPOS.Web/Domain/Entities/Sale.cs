@@ -14,6 +14,10 @@ public sealed class Sale
     public string CashierId { get; set; } = string.Empty;
     public ApplicationUser Cashier { get; set; } = null!;
 
+    /// <summary>Branch where the sale was completed. Null only for legacy sales recorded before branches were linked.</summary>
+    public long? BranchId { get; set; }
+    public Branch? Branch { get; set; }
+
     public DateTime CreatedAtUtc { get; set; }
     public SaleStatus Status { get; set; } = SaleStatus.Completed;
 

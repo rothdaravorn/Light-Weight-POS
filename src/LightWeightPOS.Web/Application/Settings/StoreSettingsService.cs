@@ -1,5 +1,8 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
+using LightWeightPOS.Application.Audit;
 using LightWeightPOS.Application.Common;
+using LightWeightPOS.Application.Security;
 using LightWeightPOS.Domain.Entities;
 using LightWeightPOS.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
@@ -12,12 +15,21 @@ public sealed partial class StoreSettingsService
     private readonly ApplicationDbContext _db;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<StoreSettingsService> _logger;
+    private readonly AuditService? _audit;
+    private readonly SecurityPolicyStore? _policy;
 
-    public StoreSettingsService(ApplicationDbContext db, TimeProvider timeProvider, ILogger<StoreSettingsService> logger)
+    public StoreSettingsService(
+        ApplicationDbContext db,
+        TimeProvider timeProvider,
+        ILogger<StoreSettingsService> logger,
+        AuditService? audit = null,
+        SecurityPolicyStore? policy = null)
     {
         _db = db;
         _timeProvider = timeProvider;
         _logger = logger;
+        _audit = audit;
+        _policy = policy;
     }
 
     /// <summary>Returns the singleton settings row, creating defaults if it has not been seeded yet.</summary>
@@ -26,17 +38,22 @@ public sealed partial class StoreSettingsService
         var settings = await _db.StoreSettings.FirstOrDefaultAsync(s => s.Id == StoreSettings.SingletonId, cancellationToken);
         if (settings is not null)
         {
+            _policy?.Update(settings);
             return settings;
         }
 
         settings = StoreSettingsDefaults.CreateDefault(_timeProvider.GetUtcNow().UtcDateTime);
         _db.StoreSettings.Add(settings);
         await _db.SaveChangesAsync(cancellationToken);
+        _policy?.Update(settings);
         _logger.LogInformation("Store settings were missing and have been created with defaults.");
         return settings;
     }
 
-    public async Task<OperationResult> UpdateAsync(StoreSettingsUpdate input, CancellationToken cancellationToken = default)
+    public Task<OperationResult> UpdateAsync(StoreSettingsUpdate input, CancellationToken cancellationToken = default)
+        => UpdateAsync(input, actor: null, cancellationToken);
+
+    public async Task<OperationResult> UpdateAsync(StoreSettingsUpdate input, AuditActor? actor, CancellationToken cancellationToken = default)
     {
         var errors = Validate(input);
         if (errors.Count > 0)
@@ -46,11 +63,15 @@ public sealed partial class StoreSettingsService
 
         var settings = await GetAsync(cancellationToken);
 
+        // Snapshot for audit.
+        var oldValues = Snapshot(settings);
+
         settings.StoreName = input.StoreName.Trim();
         settings.Address = input.Address.Trim();
         settings.Phone = input.Phone.Trim();
         settings.ReceiptFooter = input.ReceiptFooter.Trim();
         settings.ReceiptPrefix = StoreSettingsDefaults.NormalizePrefix(input.ReceiptPrefix);
+        settings.ReceiptNumberFormat = StoreSettingsDefaults.NormalizeReceiptFormat(input.ReceiptNumberFormat);
         settings.TaxRatePercent = Money.RoundPercent(input.TaxRatePercent);
         settings.ExchangeRateKhrPerUsd = Money.RoundRate(input.ExchangeRateKhrPerUsd);
         settings.MaxManualDiscountPercent = Money.RoundPercent(input.MaxManualDiscountPercent);
@@ -63,11 +84,90 @@ public sealed partial class StoreSettingsService
         settings.KhqrStoreLabel = input.KhqrStoreLabel.Trim();
         settings.KhqrTerminalLabel = input.KhqrTerminalLabel.Trim();
         settings.KhqrMerchantCategoryCode = input.KhqrMerchantCategoryCode.Trim();
+
+        settings.PasswordMinLength = input.PasswordMinLength;
+        settings.PasswordRequireUppercase = input.PasswordRequireUppercase;
+        settings.PasswordRequireLowercase = input.PasswordRequireLowercase;
+        settings.PasswordRequireDigit = input.PasswordRequireDigit;
+        settings.PasswordRequireNonAlphanumeric = input.PasswordRequireNonAlphanumeric;
+        settings.MaxFailedLoginAttempts = input.MaxFailedLoginAttempts;
+        settings.LockoutMinutes = input.LockoutMinutes;
+
         settings.UpdatedAtUtc = _timeProvider.GetUtcNow().UtcDateTime;
 
         await _db.SaveChangesAsync(cancellationToken);
+        _policy?.Update(settings);
+
+        if (_audit is not null && actor is not null)
+        {
+            await LogSettingsAuditAsync(oldValues, Snapshot(settings), actor, cancellationToken);
+        }
+
         return OperationResult.Success();
     }
+
+    private async Task LogSettingsAuditAsync(
+        Dictionary<string, string> oldValues,
+        Dictionary<string, string> newValues,
+        AuditActor actor,
+        CancellationToken cancellationToken)
+    {
+        foreach (var (key, oldValue) in oldValues)
+        {
+            var newValue = newValues.GetValueOrDefault(key, string.Empty);
+            if (string.Equals(oldValue, newValue, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var action = key == nameof(StoreSettings.ReceiptNumberFormat)
+                ? AuditActions.ReceiptFormatChanged
+                : key.StartsWith("Password", StringComparison.Ordinal)
+                    || key is nameof(StoreSettings.MaxFailedLoginAttempts) or nameof(StoreSettings.LockoutMinutes)
+                    ? AuditActions.SecurityPolicyChanged
+                    : AuditActions.SettingsUpdated;
+
+            await _audit!.LogAsync(
+                AuditCategories.Settings,
+                action,
+                actor,
+                targetType: nameof(StoreSettings),
+                targetId: StoreSettings.SingletonId.ToString(CultureInfo.InvariantCulture),
+                targetName: "Store settings",
+                details: $"{key}: {oldValue} → {newValue}",
+                oldValuesJson: System.Text.Json.JsonSerializer.Serialize(new Dictionary<string, string> { [key] = oldValue }),
+                newValuesJson: System.Text.Json.JsonSerializer.Serialize(new Dictionary<string, string> { [key] = newValue }),
+                cancellationToken: cancellationToken);
+        }
+    }
+
+    private static Dictionary<string, string> Snapshot(StoreSettings settings) => new()
+    {
+        [nameof(StoreSettings.StoreName)] = settings.StoreName,
+        [nameof(StoreSettings.Address)] = settings.Address,
+        [nameof(StoreSettings.Phone)] = settings.Phone,
+        [nameof(StoreSettings.ReceiptFooter)] = settings.ReceiptFooter,
+        [nameof(StoreSettings.ReceiptPrefix)] = settings.ReceiptPrefix,
+        [nameof(StoreSettings.ReceiptNumberFormat)] = settings.ReceiptNumberFormat,
+        [nameof(StoreSettings.TaxRatePercent)] = settings.TaxRatePercent.ToString(CultureInfo.InvariantCulture),
+        [nameof(StoreSettings.ExchangeRateKhrPerUsd)] = settings.ExchangeRateKhrPerUsd.ToString(CultureInfo.InvariantCulture),
+        [nameof(StoreSettings.MaxManualDiscountPercent)] = settings.MaxManualDiscountPercent.ToString(CultureInfo.InvariantCulture),
+        [nameof(StoreSettings.KhqrEnabled)] = settings.KhqrEnabled.ToString(),
+        [nameof(StoreSettings.KhqrBakongAccountId)] = settings.KhqrBakongAccountId,
+        [nameof(StoreSettings.KhqrMerchantName)] = settings.KhqrMerchantName,
+        [nameof(StoreSettings.KhqrMerchantCity)] = settings.KhqrMerchantCity,
+        [nameof(StoreSettings.KhqrMobileNumber)] = settings.KhqrMobileNumber,
+        [nameof(StoreSettings.KhqrStoreLabel)] = settings.KhqrStoreLabel,
+        [nameof(StoreSettings.KhqrTerminalLabel)] = settings.KhqrTerminalLabel,
+        [nameof(StoreSettings.KhqrMerchantCategoryCode)] = settings.KhqrMerchantCategoryCode,
+        [nameof(StoreSettings.PasswordMinLength)] = settings.PasswordMinLength.ToString(CultureInfo.InvariantCulture),
+        [nameof(StoreSettings.PasswordRequireUppercase)] = settings.PasswordRequireUppercase.ToString(),
+        [nameof(StoreSettings.PasswordRequireLowercase)] = settings.PasswordRequireLowercase.ToString(),
+        [nameof(StoreSettings.PasswordRequireDigit)] = settings.PasswordRequireDigit.ToString(),
+        [nameof(StoreSettings.PasswordRequireNonAlphanumeric)] = settings.PasswordRequireNonAlphanumeric.ToString(),
+        [nameof(StoreSettings.MaxFailedLoginAttempts)] = settings.MaxFailedLoginAttempts.ToString(CultureInfo.InvariantCulture),
+        [nameof(StoreSettings.LockoutMinutes)] = settings.LockoutMinutes.ToString(CultureInfo.InvariantCulture)
+    };
 
     public static Dictionary<string, string[]> Validate(StoreSettingsUpdate input)
     {
@@ -107,6 +207,14 @@ public sealed partial class StoreSettingsService
         if (!PrefixRegex().IsMatch(input.ReceiptPrefix.Trim()))
         {
             Add(nameof(input.ReceiptPrefix), "Receipt prefix must be 2–4 letters.");
+        }
+
+        foreach (var (key, messages) in ReceiptNumberFormatter.Validate(input.ReceiptNumberFormat))
+        {
+            foreach (var message in messages)
+            {
+                Add(key, message);
+            }
         }
 
         if (input.TaxRatePercent is < 0m or > 100m)
@@ -168,6 +276,22 @@ public sealed partial class StoreSettingsService
         if (!MccRegex().IsMatch(input.KhqrMerchantCategoryCode.Trim()))
         {
             Add(nameof(input.KhqrMerchantCategoryCode), "Merchant category code must be 4 digits.");
+        }
+
+        // Password security policy.
+        if (input.PasswordMinLength is < 6 or > 128)
+        {
+            Add(nameof(input.PasswordMinLength), "Minimum password length must be between 6 and 128 characters.");
+        }
+
+        if (input.MaxFailedLoginAttempts is < 1 or > 50)
+        {
+            Add(nameof(input.MaxFailedLoginAttempts), "Maximum failed login attempts must be between 1 and 50.");
+        }
+
+        if (input.LockoutMinutes is < 1 or > 1440)
+        {
+            Add(nameof(input.LockoutMinutes), "Lockout duration must be between 1 and 1440 minutes (24 hours).");
         }
 
         return errors;

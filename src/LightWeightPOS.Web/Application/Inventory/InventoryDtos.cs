@@ -23,6 +23,7 @@ public static class InventoryReasons
 public sealed class InventoryFilter
 {
     public string? Search { get; set; }
+    public long? BranchId { get; set; }
     public bool LowStockOnly { get; set; }
     public int Page { get; set; } = 1;
     public int PageSize { get; set; } = 12;
@@ -39,7 +40,8 @@ public sealed record InventoryRow(
     decimal UnitPriceKhr,
     decimal CostPriceKhr,
     bool IsActive,
-    string StockStatus);
+    string StockStatus,
+    string? BranchName = null);
 
 public sealed record AdjustmentRow(
     long Id,

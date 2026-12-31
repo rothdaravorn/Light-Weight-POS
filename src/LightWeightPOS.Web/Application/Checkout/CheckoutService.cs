@@ -62,7 +62,7 @@ public sealed partial class CheckoutService
     {
         ArgumentNullException.ThrowIfNull(request);
         var settings = await _settings.GetAsync(cancellationToken);
-        var priced = await BuildPricedCartAsync(request.Items, request.DiscountPercent, canApplyDiscount, trackProducts: false, settings, cancellationToken);
+        var priced = await BuildPricedCartAsync(request.Items, request.DiscountPercent, canApplyDiscount, trackProducts: false, request.BranchId, settings, cancellationToken);
         return priced.Quote;
     }
 
@@ -78,7 +78,7 @@ public sealed partial class CheckoutService
             throw new CheckoutValidationException("payment.currency", "Choose USD or KHR for the QR payment.");
         }
 
-        var priced = await BuildPricedCartAsync(request.Items, request.DiscountPercent, canApplyDiscount, trackProducts: false, settings, cancellationToken);
+        var priced = await BuildPricedCartAsync(request.Items, request.DiscountPercent, canApplyDiscount, trackProducts: false, request.BranchId, settings, cancellationToken);
         var now = _timeProvider.GetUtcNow();
         var expires = now.Add(QrValidity);
         var billNumber = string.IsNullOrWhiteSpace(request.BillNumber)
@@ -143,6 +143,7 @@ public sealed partial class CheckoutService
                     request.DiscountPercent,
                     canApplyDiscount,
                     trackProducts: true,
+                    request.BranchId,
                     settings,
                     cancellationToken);
 
@@ -151,13 +152,15 @@ public sealed partial class CheckoutService
                 var receiptNumber = await _receiptNumbers.NextAsync(
                     now.UtcDateTime,
                     StoreSettingsDefaults.NormalizePrefix(settings.ReceiptPrefix),
-                    cancellationToken);
+                    cancellationToken,
+                    settings.ReceiptNumberFormat);
 
                 var sale = new Sale
                 {
                     ReceiptNumber = receiptNumber,
                     CheckoutToken = request.CheckoutToken,
                     CashierId = cashierId,
+                    BranchId = request.BranchId is > 0 ? request.BranchId : null,
                     CreatedAtUtc = now.UtcDateTime,
                     Status = SaleStatus.Completed,
                     SubtotalKhr = priced.Quote.SubtotalKhr,
@@ -258,6 +261,7 @@ public sealed partial class CheckoutService
         decimal discountPercent,
         bool canApplyDiscount,
         bool trackProducts,
+        long? branchId,
         StoreSettings settings,
         CancellationToken cancellationToken)
     {
@@ -326,11 +330,30 @@ public sealed partial class CheckoutService
                 $"Discount cannot exceed {settings.MaxManualDiscountPercent.ToString("0.##", CultureInfo.InvariantCulture)}%.");
         }
 
+        var branchFilter = branchId is > 0 ? branchId.Value : (long?)null;
+        if (branchFilter is not null)
+        {
+            var branchExists = await _db.Branches.AnyAsync(
+                b => b.Id == branchFilter.Value && b.IsActive,
+                cancellationToken);
+            if (!branchExists)
+            {
+                throw new CheckoutValidationException("branchId", "Choose an active branch for this sale.");
+            }
+        }
+
         var ids = merged.Select(m => m.ProductId).ToList();
         IQueryable<Product> query = _db.Products;
         if (!trackProducts)
         {
             query = query.AsNoTracking();
+        }
+
+        if (branchFilter is not null)
+        {
+            var branchIdValue = branchFilter.Value;
+            // Shared products (no branch) can be sold at every branch.
+            query = query.Where(p => p.BranchId == null || p.BranchId == branchIdValue);
         }
 
         var products = await query.Where(p => ids.Contains(p.Id)).ToListAsync(cancellationToken);

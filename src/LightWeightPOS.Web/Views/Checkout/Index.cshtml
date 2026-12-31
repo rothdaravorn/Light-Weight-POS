@@ -18,6 +18,19 @@
         <p class="page-subtitle">Scan a barcode or tap a product to add it to the cart. Prices, tax and change are confirmed by the server before a sale is saved.</p>
     </div>
     <div class="pos-meta" aria-label="Checkout settings">
+        @if (Model.Branches.Count > 0)
+        {
+            <label class="meta-pill pos-branch-picker" for="checkout-branch">
+                @await Html.PartialAsync("_Icon", "building")
+                <span>Branch</span>
+                <select id="checkout-branch" class="form-control" data-branch-select>
+                    @foreach (var branch in Model.Branches)
+                    {
+                        <option value="@branch.Id" selected="@(Model.SelectedBranchId == branch.Id)">@branch.Name</option>
+                    }
+                </select>
+            </label>
+        }
         <span class="meta-pill">@await Html.PartialAsync("_Icon", "coins") Prices in KHR · 1 USD = @Display.Number(Model.ExchangeRateKhrPerUsd) KHR</span>
         <span class="meta-pill">@await Html.PartialAsync("_Icon", "tag") Tax @Model.TaxRatePercent.ToString("0.##", CultureInfo.InvariantCulture)%</span>
         @if (Model.CanApplyDiscount)
@@ -46,7 +59,8 @@
      data-tax-rate="@taxRate"
      data-khqr-enabled="@(Model.KhqrEnabled ? "true" : "false")"
      data-card-configured="@(Model.CardGatewayConfigured ? "true" : "false")"
-     data-store-name="@Model.StoreName">
+     data-store-name="@Model.StoreName"
+     data-branch-id="@Model.SelectedBranchId">
 
     <section class="pos-catalog card" aria-label="Product catalogue">
         <div class="catalog-toolbar">
@@ -96,6 +110,7 @@
 
     <aside class="pos-cart-column" aria-label="Current sale">
         <section class="cart card" aria-labelledby="cart-heading">
+            <div id="cart-tabs" class="cart-tabs" role="tablist" aria-label="Open carts"></div>
             <div class="cart-head">
                 <div>
                     <p class="eyebrow">This order</p>
@@ -158,7 +173,7 @@
                     }
                 </div>
 
-                <div class="summary-row">
+                <div class="summary-row" id="summary-tax-row" hidden="@(Model.TaxRatePercent <= 0m)">
                     <span>Tax <small id="summary-tax-rate">@Model.TaxRatePercent.ToString("0.##", CultureInfo.InvariantCulture)% on taxable items</small></span>
                     <span id="summary-tax">—</span>
                 </div>

@@ -473,4 +473,50 @@ public sealed class ReportServiceTests
         Assert.Equal(2.20m, day16.TotalCollectedUsd);
         Assert.Equal("Fresh Milk 1L", Assert.Single(day16.TopItems).Name);
     }
+
+    [Fact]
+    public async Task Dashboard_AndRange_WithBranchFilter_ScopesSalesAndStockAlerts()
+    {
+        using var fx = new Fixture("UTC", new DateTimeOffset(2026, 6, 15, 12, 0, 0, TimeSpan.Zero));
+        var created = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var main = new Branch { Name = "Main Branch", IsActive = true, CreatedAtUtc = created, UpdatedAtUtc = created };
+        var kork = new Branch { Name = "Tuol Kork Branch", IsActive = true, CreatedAtUtc = created, UpdatedAtUtc = created };
+        fx.Db.Branches.AddRange(main, kork);
+        fx.Db.SaveChanges();
+        fx.Rice.BranchId = main.Id;
+        fx.Milk.BranchId = kork.Id;
+        fx.Db.SaveChanges();
+
+        var mainSale = fx.AddSale(new DateTime(2026, 6, 15, 9, 0, 0, DateTimeKind.Utc), 10000m, 0m, 1000m, 11000m,
+            PaymentMethod.Cash, CurrencyCode.Khr, (fx.Rice, 1, 10000m));
+        mainSale.BranchId = main.Id;
+        var korkSale = fx.AddSale(new DateTime(2026, 6, 15, 10, 0, 0, DateTimeKind.Utc), 8200m, 0m, 820m, 9020m,
+            PaymentMethod.Khqr, CurrencyCode.Khr, (fx.Milk, 1, 8200m));
+        korkSale.BranchId = kork.Id;
+        fx.Db.SaveChanges();
+
+        var mainDashboard = await fx.Reports.GetDashboardAsync(main.Id);
+        Assert.Equal(11000m, mainDashboard.Kpis.TodayTotalKhr);
+        Assert.Equal(1, mainDashboard.Kpis.TodayTransactions);
+        Assert.False(mainDashboard.Kpis.MonthTotalUsd <= 0m);
+        // Main Branch sees Rice (branched) and shared Eggs; Milk belongs to Tuol Kork.
+        Assert.Equal(1, mainDashboard.LowStockCount);
+        Assert.Equal(0, mainDashboard.OutOfStockCount);
+
+        var korkDashboard = await fx.Reports.GetDashboardAsync(kork.Id);
+        Assert.Equal(9020m, korkDashboard.Kpis.TodayTotalKhr);
+        Assert.Equal(1, korkDashboard.Kpis.TodayTransactions);
+        // Tuol Kork sees Milk (branched, out of stock) and shared Eggs (low stock).
+        Assert.Equal(2, korkDashboard.LowStockCount);
+        Assert.Equal(1, korkDashboard.OutOfStockCount);
+
+        var mainRange = await fx.Reports.GetRangeAsync(new DateTime(2026, 6, 15), new DateTime(2026, 6, 15), main.Id);
+        Assert.Equal(1, mainRange.Transactions);
+        Assert.Equal(11000m, mainRange.TotalCollectedKhr);
+        Assert.Equal("Thai Jasmine Rice 5kg", Assert.Single(mainRange.TopItems).Name);
+
+        var allRange = await fx.Reports.GetRangeAsync(new DateTime(2026, 6, 15), new DateTime(2026, 6, 15));
+        Assert.Equal(2, allRange.Transactions);
+        Assert.Equal(20020m, allRange.TotalCollectedKhr);
+    }
 }

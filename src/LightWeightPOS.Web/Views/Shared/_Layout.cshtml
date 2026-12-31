@@ -1,7 +1,9 @@
 @inject TimeProvider TimeProvider
 @inject IOptions<StoreOptions> StoreOptions
+@inject LightWeightPOS.Application.Settings.StoreSettingsService StoreSettingsService
 @{
     var title = ViewData["Title"] as string;
+    var layoutSettings = await StoreSettingsService.GetAsync();
     var currentController = ViewContext.RouteData.Values["controller"]?.ToString() ?? string.Empty;
     var isAdmin = User.IsInRole(Roles.Administrator);
     var isManagement = isAdmin || User.IsInRole(Roles.Manager);
@@ -27,7 +29,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#14503c" />
-    <title>@(string.IsNullOrWhiteSpace(title) ? "Borey Mart POS" : $"{title} · Borey Mart POS")</title>
+    <title>@(string.IsNullOrWhiteSpace(title) ? "Light Weight POS" : $"{title} · Light Weight POS")</title>
     <link rel="icon" href="~/favicon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
     @await RenderSectionAsync("Styles", required: false)
@@ -43,58 +45,96 @@
             <button type="button" class="sidebar-close" data-sidebar-close aria-label="Close navigation">
                 @await Html.PartialAsync("_Icon", "close")
             </button>
-            <a class="brand" asp-controller="Home" asp-action="Index" aria-label="Borey Mart POS home">
-                <span class="brand-mark" aria-hidden="true">
-                    <svg viewBox="0 0 24 24" fill="none"><use href="#icon-store"></use></svg>
-                </span>
+            <a class="brand" asp-controller="Home" asp-action="Index" aria-label="Light Weight POS home">
+                @if (!string.IsNullOrWhiteSpace(layoutSettings.LogoPath))
+                {
+                    <span class="brand-mark brand-mark-logo" aria-hidden="true">
+                        <img src="@Url.Content("~/" + layoutSettings.LogoPath)" alt="" width="44" height="44" />
+                    </span>
+                }
+                else
+                {
+                    <span class="brand-mark" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" fill="none"><use href="#icon-store"></use></svg>
+                    </span>
+                }
                 <span class="brand-text">
-                    <strong>Borey Mart</strong>
-                    <small>Neighborhood POS</small>
+                    <strong>@layoutSettings.StoreName</strong>
+                    <small>Light Weight POS</small>
                 </span>
             </a>
 
             <nav class="sidebar-nav" aria-label="Main menu">
-                <p class="nav-section-label">Counter</p>
-                <a class="@NavClass("Checkout")" asp-controller="Checkout" asp-action="Index" aria-current="@NavCurrent("Checkout")">
-                    @await Html.PartialAsync("_Icon", "cart")
-                    <span>Checkout</span>
-                </a>
-                <a class="@NavClass("Products")" asp-controller="Products" asp-action="Index" aria-current="@NavCurrent("Products")">
-                    @await Html.PartialAsync("_Icon", "box")
-                    <span>Products</span>
-                </a>
-                @if (isManagement)
-                {
-                    <a class="@NavClass("Inventory")" asp-controller="Inventory" asp-action="Index" aria-current="@NavCurrent("Inventory")">
-                        @await Html.PartialAsync("_Icon", "layers")
-                        <span>Inventory</span>
-                    </a>
-                }
+                <div class="nav-section" data-nav-section="counter">
+                    <button type="button" class="nav-section-label nav-section-toggle" data-nav-toggle aria-expanded="true" aria-controls="nav-section-counter">
+                        <span>Counter</span>
+                        @await Html.PartialAsync("_Icon", "chevron-right")
+                    </button>
+                    <div class="nav-section-items" id="nav-section-counter" data-nav-items>
+                        <a class="@NavClass("Checkout")" asp-controller="Checkout" asp-action="Index" aria-current="@NavCurrent("Checkout")">
+                            @await Html.PartialAsync("_Icon", "cart")
+                            <span>Checkout</span>
+                        </a>
+                        <a class="@NavClass("Products")" asp-controller="Products" asp-action="Index" aria-current="@NavCurrent("Products")">
+                            @await Html.PartialAsync("_Icon", "box")
+                            <span>Products</span>
+                        </a>
+                        @if (isManagement)
+                        {
+                            <a class="@NavClass("Inventory")" asp-controller="Inventory" asp-action="Index" aria-current="@NavCurrent("Inventory")">
+                                @await Html.PartialAsync("_Icon", "layers")
+                                <span>Inventory</span>
+                            </a>
+                        }
+                    </div>
+                </div>
 
-                <p class="nav-section-label">Sales</p>
-                <a class="@NavClass("Sales")" asp-controller="Sales" asp-action="Index" aria-current="@NavCurrent("Sales")">
-                    @await Html.PartialAsync("_Icon", "receipt")
-                    <span>Sales</span>
-                </a>
-                @if (isManagement)
-                {
-                    <a class="@NavClass("Reports")" asp-controller="Reports" asp-action="Index" aria-current="@NavCurrent("Reports")">
-                        @await Html.PartialAsync("_Icon", "chart")
-                        <span>Reports</span>
-                    </a>
-                }
+                <div class="nav-section" data-nav-section="sales">
+                    <button type="button" class="nav-section-label nav-section-toggle" data-nav-toggle aria-expanded="true" aria-controls="nav-section-sales">
+                        <span>Sales</span>
+                        @await Html.PartialAsync("_Icon", "chevron-right")
+                    </button>
+                    <div class="nav-section-items" id="nav-section-sales" data-nav-items>
+                        <a class="@NavClass("Sales")" asp-controller="Sales" asp-action="Index" aria-current="@NavCurrent("Sales")">
+                            @await Html.PartialAsync("_Icon", "receipt")
+                            <span>Sales</span>
+                        </a>
+                        @if (isManagement)
+                        {
+                            <a class="@NavClass("Reports")" asp-controller="Reports" asp-action="Index" aria-current="@NavCurrent("Reports")">
+                                @await Html.PartialAsync("_Icon", "chart")
+                                <span>Reports</span>
+                            </a>
+                        }
+                    </div>
+                </div>
 
                 @if (isAdmin)
                 {
-                    <p class="nav-section-label">Administration</p>
-                    <a class="@NavClass("Settings")" asp-controller="Settings" asp-action="Index" aria-current="@NavCurrent("Settings")">
-                        @await Html.PartialAsync("_Icon", "settings")
-                        <span>Settings</span>
-                    </a>
-                    <a class="@NavClass("Users")" asp-controller="Users" asp-action="Index" aria-current="@NavCurrent("Users")">
-                        @await Html.PartialAsync("_Icon", "users")
-                        <span>Team</span>
-                    </a>
+                    <div class="nav-section" data-nav-section="administration">
+                        <button type="button" class="nav-section-label nav-section-toggle" data-nav-toggle aria-expanded="true" aria-controls="nav-section-administration">
+                            <span>Administration</span>
+                            @await Html.PartialAsync("_Icon", "chevron-right")
+                        </button>
+                        <div class="nav-section-items" id="nav-section-administration" data-nav-items>
+                            <a class="@NavClass("Settings")" asp-controller="Settings" asp-action="Index" aria-current="@NavCurrent("Settings")">
+                                @await Html.PartialAsync("_Icon", "settings")
+                                <span>Settings</span>
+                            </a>
+                            <a class="@NavClass("Users")" asp-controller="Users" asp-action="Index" aria-current="@NavCurrent("Users")">
+                                @await Html.PartialAsync("_Icon", "users")
+                                <span>Team</span>
+                            </a>
+                            <a class="@NavClass("Branches")" asp-controller="Branches" asp-action="Index" aria-current="@NavCurrent("Branches")">
+                                @await Html.PartialAsync("_Icon", "building")
+                                <span>Branches</span>
+                            </a>
+                            <a class="@NavClass("Audit")" asp-controller="Audit" asp-action="Index" aria-current="@NavCurrent("Audit")">
+                                @await Html.PartialAsync("_Icon", "activity")
+                                <span>Audit trail</span>
+                            </a>
+                        </div>
+                    </div>
                 }
             </nav>
 
@@ -120,6 +160,10 @@
                 <button type="button" class="menu-toggle" data-sidebar-toggle aria-controls="app-sidebar" aria-expanded="false">
                     @await Html.PartialAsync("_Icon", "menu")
                     <span class="sr-only">Open navigation</span>
+                </button>
+                <button type="button" class="nav-visibility-toggle" data-nav-visibility aria-controls="app-sidebar" aria-expanded="true">
+                    @await Html.PartialAsync("_Icon", "menu")
+                    <span class="nav-visibility-label" data-nav-visibility-label>Hide menu</span>
                 </button>
                 <div class="topbar-context">
                     <span class="topbar-kicker">@(currentController.Equals("Checkout", StringComparison.OrdinalIgnoreCase) ? "Point of sale" : "Back office")</span>

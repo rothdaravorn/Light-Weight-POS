@@ -29,8 +29,12 @@ public sealed class ReportService
         _storeOptions = storeOptions.Value;
     }
 
-    public async Task<DashboardReport> GetDashboardAsync(CancellationToken cancellationToken = default)
+    public Task<DashboardReport> GetDashboardAsync(CancellationToken cancellationToken = default)
+        => GetDashboardAsync(null, cancellationToken);
+
+    public async Task<DashboardReport> GetDashboardAsync(long? branchId, CancellationToken cancellationToken = default)
     {
+        var branchFilter = branchId is > 0 ? branchId.Value : (long?)null;
         var utcNow = _timeProvider.GetUtcNow().UtcDateTime;
         var timeZone = TimeZoneHelper.Resolve(_storeOptions.TimeZoneId);
         var localNow = TimeZoneHelper.ToLocal(utcNow, timeZone);
@@ -45,7 +49,7 @@ public sealed class ReportService
         var startUtc = TimeZoneHelper.ToUtc(overallStart, timeZone);
         var endUtc = TimeZoneHelper.ToUtc(nextMonthStart, timeZone);
 
-        var sales = await LoadSalesAsync(startUtc, endUtc, cancellationToken);
+        var sales = await LoadSalesAsync(startUtc, endUtc, branchFilter, cancellationToken);
         var localSales = sales.Select(s => (Sale: s, LocalTime: TimeZoneHelper.ToLocal(s.CreatedAtUtc, timeZone))).ToList();
 
         var todaySales = localSales.Where(s => s.LocalTime.Date == localToday).ToList();
@@ -102,10 +106,11 @@ public sealed class ReportService
         }
 
         var monthEntities = monthSales.Select(s => s.Sale).ToList();
-        var (lowStock, outOfStock) = await GetStockAlertCountsAsync(cancellationToken);
+        var (lowStock, outOfStock) = await GetStockAlertCountsAsync(branchFilter, cancellationToken);
 
         return new DashboardReport
         {
+            BranchFilterId = branchFilter,
             GeneratedAtLocalLabel = localNow.ToString("dd MMM yyyy, HH:mm", CultureInfo.InvariantCulture),
             LocalTodayLabel = localToday.ToString("dddd, dd MMMM yyyy", CultureInfo.InvariantCulture),
             MonthLabel = monthStart.ToString("MMMM yyyy", CultureInfo.InvariantCulture),
@@ -119,8 +124,12 @@ public sealed class ReportService
         };
     }
 
-    public async Task<RangeReport> GetRangeAsync(DateTime fromDate, DateTime toDate, CancellationToken cancellationToken = default)
+    public Task<RangeReport> GetRangeAsync(DateTime fromDate, DateTime toDate, CancellationToken cancellationToken = default)
+        => GetRangeAsync(fromDate, toDate, null, cancellationToken);
+
+    public async Task<RangeReport> GetRangeAsync(DateTime fromDate, DateTime toDate, long? branchId, CancellationToken cancellationToken = default)
     {
+        var branchFilter = branchId is > 0 ? branchId.Value : (long?)null;
         var timeZone = TimeZoneHelper.Resolve(_storeOptions.TimeZoneId);
         var fromLocal = fromDate.Date;
         var toLocal = toDate.Date;
@@ -136,7 +145,7 @@ public sealed class ReportService
         }
 
         var (startUtc, endUtc) = TimeZoneHelper.LocalDateRange(fromLocal, toLocal, timeZone);
-        var sales = await LoadSalesAsync(startUtc, endUtc, cancellationToken);
+        var sales = await LoadSalesAsync(startUtc, endUtc, branchFilter, cancellationToken);
         var localSales = sales.Select(s => (Sale: s, LocalTime: TimeZoneHelper.ToLocal(s.CreatedAtUtc, timeZone))).ToList();
 
         var dailyRows = new List<DailyRangeRow>();
@@ -175,7 +184,7 @@ public sealed class ReportService
         var discountsUsd = Money.RoundUsd(entities.Sum(s => s.DiscountTotalUsd));
         var totalCollectedKhr = Money.RoundKhr(entities.Sum(s => s.TotalKhr));
         var totalCollectedUsd = Money.RoundUsd(entities.Sum(s => s.TotalUsd));
-        var (lowStock, outOfStock) = await GetStockAlertCountsAsync(cancellationToken);
+        var (lowStock, outOfStock) = await GetStockAlertCountsAsync(branchFilter, cancellationToken);
 
         return new RangeReport
         {
@@ -204,16 +213,31 @@ public sealed class ReportService
         };
     }
 
-    private async Task<List<Sale>> LoadSalesAsync(DateTime startUtc, DateTime endUtc, CancellationToken cancellationToken)
-        => await _db.Sales.AsNoTracking()
-            .Where(s => s.Status == SaleStatus.Completed && s.CreatedAtUtc >= startUtc && s.CreatedAtUtc < endUtc)
+    private async Task<List<Sale>> LoadSalesAsync(DateTime startUtc, DateTime endUtc, long? branchId, CancellationToken cancellationToken)
+    {
+        var query = _db.Sales.AsNoTracking()
+            .Where(s => s.Status == SaleStatus.Completed && s.CreatedAtUtc >= startUtc && s.CreatedAtUtc < endUtc);
+        if (branchId is not null)
+        {
+            var id = branchId.Value;
+            query = query.Where(s => s.BranchId == id);
+        }
+
+        return await query
             .Include(s => s.Items)
             .Include(s => s.Payment)
             .ToListAsync(cancellationToken);
+    }
 
-    private async Task<(int LowStock, int OutOfStock)> GetStockAlertCountsAsync(CancellationToken cancellationToken)
+    private async Task<(int LowStock, int OutOfStock)> GetStockAlertCountsAsync(long? branchId, CancellationToken cancellationToken)
     {
         var active = _db.Products.AsNoTracking().Where(p => p.IsActive);
+        if (branchId is not null)
+        {
+            var id = branchId.Value;
+            active = active.Where(p => p.BranchId == id || p.BranchId == null);
+        }
+
         var low = await active.CountAsync(p => p.StockQuantity <= p.ReorderThreshold, cancellationToken);
         var none = await active.CountAsync(p => p.StockQuantity <= 0, cancellationToken);
         return (low, none);

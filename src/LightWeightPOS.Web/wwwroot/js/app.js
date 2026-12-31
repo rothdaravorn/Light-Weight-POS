@@ -216,4 +216,139 @@
 
         updateStockPreview();
     }
+
+    /* ---------------------------------------------------------------------
+       Hide / show the navigation menu (remembered per device)
+       --------------------------------------------------------------------- */
+    var NAV_HIDDEN_KEY = "lwpos.nav.hidden";
+    var navVisibilityToggle = document.querySelector("[data-nav-visibility]");
+    var navVisibilityLabel = document.querySelector("[data-nav-visibility-label]");
+
+    function applyNavVisibility(hidden) {
+        body.classList.toggle("nav-hidden", hidden);
+        if (hidden) {
+            body.classList.remove("sidebar-open");
+            toggles.forEach(function (button) { button.setAttribute("aria-expanded", "false"); });
+        }
+        if (navVisibilityToggle) {
+            navVisibilityToggle.setAttribute("aria-expanded", hidden ? "false" : "true");
+        }
+        if (navVisibilityLabel) {
+            navVisibilityLabel.textContent = hidden ? "Show menu" : "Hide menu";
+        }
+        syncSidebarInert();
+    }
+
+    var navHidden = false;
+    try {
+        navHidden = window.localStorage.getItem(NAV_HIDDEN_KEY) === "1";
+    } catch (error) {
+        navHidden = false;
+    }
+    applyNavVisibility(navHidden);
+
+    if (navVisibilityToggle) {
+        navVisibilityToggle.addEventListener("click", function () {
+            navHidden = !navHidden;
+            try {
+                window.localStorage.setItem(NAV_HIDDEN_KEY, navHidden ? "1" : "0");
+            } catch (error) {
+                // Storage may be blocked; hiding still works for this page view.
+            }
+            applyNavVisibility(navHidden);
+            if (!navHidden && !desktopQuery.matches) {
+                setSidebar(true, false);
+            }
+        });
+    }
+
+    /* ---------------------------------------------------------------------
+       Collapsible navigation sections (remembered per device)
+       --------------------------------------------------------------------- */
+    var NAV_KEY = "lwpos.nav.collapsed";
+    var collapsedSections = [];
+    try {
+        var stored = window.localStorage.getItem(NAV_KEY);
+        if (stored) {
+            var parsed = JSON.parse(stored);
+            if (Array.isArray(parsed)) {
+                collapsedSections = parsed.filter(function (value) { return typeof value === "string"; });
+            }
+        }
+    } catch (error) {
+        collapsedSections = [];
+    }
+
+    function saveCollapsedSections() {
+        try {
+            window.localStorage.setItem(NAV_KEY, JSON.stringify(collapsedSections));
+        } catch (error) {
+            // Storage may be blocked; collapsing still works for this page view.
+        }
+    }
+
+    function applySectionState(section, collapsed) {
+        var toggle = section.querySelector("[data-nav-toggle]");
+        var items = section.querySelector("[data-nav-items]");
+        if (!toggle || !items) {
+            return;
+        }
+        toggle.setAttribute("aria-expanded", collapsed ? "false" : "true");
+        items.hidden = collapsed;
+        section.classList.toggle("is-collapsed", collapsed);
+    }
+
+    document.querySelectorAll("[data-nav-section]").forEach(function (section) {
+        var key = section.getAttribute("data-nav-section") || "";
+        applySectionState(section, collapsedSections.indexOf(key) !== -1);
+
+        var toggle = section.querySelector("[data-nav-toggle]");
+        if (!toggle) {
+            return;
+        }
+        toggle.addEventListener("click", function () {
+            var isCollapsed = toggle.getAttribute("aria-expanded") === "false";
+            var next = !isCollapsed;
+            applySectionState(section, next);
+            var index = collapsedSections.indexOf(key);
+            if (next && index === -1) {
+                collapsedSections.push(key);
+            } else if (!next && index !== -1) {
+                collapsedSections.splice(index, 1);
+            }
+            saveCollapsedSections();
+        });
+    });
+
+    /* ---------------------------------------------------------------------
+       Receipt number format live preview
+       --------------------------------------------------------------------- */
+    var formatInput = document.querySelector("[data-receipt-format-input]");
+    var formatPreview = document.querySelector("[data-receipt-format-preview]");
+    if (formatInput && formatPreview) {
+        var prefixInput = document.getElementById("ReceiptPrefix");
+        var updatePreview = function () {
+            var template = (formatInput.value || "").trim() || "{PREFIX}-{DATE}-{SEQ:000000}";
+            var prefix = ((prefixInput && prefixInput.value) || "BM").toUpperCase();
+            var now = new Date();
+            var yyyy = String(now.getFullYear());
+            var mm = String(now.getMonth() + 1).padStart(2, "0");
+            var dd = String(now.getDate()).padStart(2, "0");
+            var result = template
+                .replace(/\{PREFIX\}/g, prefix)
+                .replace(/\{DATE:([^}]+)\}/g, function (_, fmt) {
+                    return fmt.replace(/yyyy/g, yyyy).replace(/yy/g, yyyy.slice(-2)).replace(/MM/g, mm).replace(/dd/g, dd);
+                })
+                .replace(/\{DATE\}/g, yyyy + mm + dd)
+                .replace(/\{SEQ(?::([0#]+))?\}/g, function (_, fmt) {
+                    return "1".padStart(fmt ? fmt.length : 1, "0");
+                });
+            formatPreview.textContent = result.slice(0, 32);
+        };
+        formatInput.addEventListener("input", updatePreview);
+        if (prefixInput) {
+            prefixInput.addEventListener("input", updatePreview);
+        }
+        updatePreview();
+    }
 })();

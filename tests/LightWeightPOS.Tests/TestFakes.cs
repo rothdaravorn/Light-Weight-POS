@@ -31,11 +31,12 @@ internal sealed class FixedReceiptNumberGenerator : IReceiptNumberGenerator
 
     public int Calls { get; private set; }
 
-    public Task<string> NextAsync(DateTime utcNow, string receiptPrefix, CancellationToken cancellationToken = default)
+    public Task<string> NextAsync(DateTime utcNow, string receiptPrefix, CancellationToken cancellationToken = default, string? receiptNumberFormat = null)
     {
         Calls++;
         _next++;
-        return Task.FromResult($"{receiptPrefix}-{_dateStamp}-{_next:000000}");
+        var localDate = DateTime.ParseExact(_dateStamp, "yyyyMMdd", System.Globalization.CultureInfo.InvariantCulture);
+        return Task.FromResult(LightWeightPOS.Application.Settings.ReceiptNumberFormatter.Format(receiptNumberFormat, receiptPrefix, localDate, _next));
     }
 }
 
@@ -77,6 +78,14 @@ internal sealed class FakeCardPaymentGateway : ICardPaymentGateway
             ? new CardAuthorizationResult(true, ProviderName, Reference)
             : new CardAuthorizationResult(false, ProviderName, string.Empty, DeclineMessage));
     }
+}
+
+internal sealed class AlwaysValidCaptchaService : LightWeightPOS.Application.Security.ICaptchaService
+{
+    public LightWeightPOS.Application.Security.CaptchaChallenge Create()
+        => new("test-captcha", "data:image/svg+xml;base64,PHN2Zy8+");
+
+    public bool Validate(string? challengeId, string? answer) => true;
 }
 
 internal static class TestOptions

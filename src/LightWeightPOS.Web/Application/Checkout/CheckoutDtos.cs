@@ -22,6 +22,9 @@ public class CheckoutQuoteRequest
 
     [Range(0, 100, ErrorMessage = "Discount must be between 0 and 100 percent.")]
     public decimal DiscountPercent { get; set; }
+
+    /// <summary>Optional branch for the sale. Products assigned to another branch are rejected.</summary>
+    public long? BranchId { get; set; }
 }
 
 public sealed class QrPreviewRequest : CheckoutQuoteRequest

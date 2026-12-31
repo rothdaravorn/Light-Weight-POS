@@ -17,7 +17,7 @@
     </div>
 </div>
 
-<form asp-controller="Settings" asp-action="Index" method="post" class="settings-layout" novalidate>
+<form asp-controller="Settings" asp-action="Index" method="post" enctype="multipart/form-data" class="settings-layout" novalidate>
     <div class="settings-main">
         <div asp-validation-summary="ModelOnly" class="validation-summary" role="alert"></div>
 
@@ -41,6 +41,13 @@
                     <span asp-validation-for="ReceiptPrefix" class="field-error"></span>
                     <p class="field-hint">2–4 letters at the start of receipt numbers, e.g. BM-20261225-000001.</p>
                 </div>
+                <div class="field field-span-2">
+                    <label asp-for="ReceiptNumberFormat"></label>
+                    <input asp-for="ReceiptNumberFormat" class="form-control code-input" autocomplete="off" spellcheck="false" maxlength="64" data-receipt-format-input />
+                    <span asp-validation-for="ReceiptNumberFormat" class="field-error"></span>
+                    <p class="field-hint">Use <code>{PREFIX}</code>, <code>{DATE}</code> (or <code>{DATE:yyyyMMdd}</code> / <code>{DATE:yyMMdd}</code>) and <code>{SEQ:00000}</code>. Example: <code>{PREFIX}-{DATE}-{SEQ:00000}</code>.</p>
+                    <p class="field-hint">Preview: <strong class="code-preview" data-receipt-format-preview aria-live="polite">—</strong></p>
+                </div>
                 <div class="field">
                     <label asp-for="Phone"></label>
                     <input asp-for="Phone" class="form-control" autocomplete="tel" maxlength="30" />
@@ -55,6 +62,34 @@
                     <label asp-for="Address"></label>
                     <input asp-for="Address" class="form-control" autocomplete="street-address" maxlength="200" />
                     <span asp-validation-for="Address" class="field-error"></span>
+                </div>
+                <div class="field field-span-2">
+                    <span class="field-label">Store logo</span>
+                    <div class="settings-logo-row">
+                        <span class="settings-logo-preview">
+                            @if (!string.IsNullOrWhiteSpace(Model.LogoPath))
+                            {
+                                <img src="@Url.Content("~/" + Model.LogoPath)" alt="Current store logo" width="84" height="84" />
+                            }
+                            else
+                            {
+                                @await Html.PartialAsync("_Icon", "image")
+                            }
+                        </span>
+                        <div class="settings-logo-controls">
+                            <label asp-for="LogoFile" class="field-label"></label>
+                            <input asp-for="LogoFile" type="file" class="form-control file-input" accept="image/jpeg,image/png,image/webp,image/gif" />
+                            <span asp-validation-for="LogoFile" class="field-error"></span>
+                            <p class="field-hint">Shown on receipts and in the sidebar. JPEG, PNG, WebP or GIF, up to 2 MB. Save settings to upload a new logo.</p>
+                            @if (!string.IsNullOrWhiteSpace(Model.LogoPath))
+                            {
+                                <button type="submit" formaction="@Url.Action("RemoveLogo", "Settings")" formmethod="post" class="btn btn-sm btn-ghost-danger" data-confirm="Remove the store logo from receipts and the sidebar?">
+                                    @await Html.PartialAsync("_Icon", "trash")
+                                    <span>Remove logo</span>
+                                </button>
+                            }
+                        </div>
+                    </div>
                 </div>
             </div>
         </section>
@@ -156,6 +191,58 @@
                     <input asp-for="KhqrMobileNumber" class="form-control" type="tel" maxlength="25" autocomplete="off" placeholder="Optional" />
                     <span asp-validation-for="KhqrMobileNumber" class="field-error"></span>
                     <p class="field-hint">Optional. Digits, spaces and an optional leading + (maximum 25 characters).</p>
+                </div>
+            </div>
+        </section>
+
+        <section class="card form-card" aria-labelledby="security-heading">
+            <div class="card-head">
+                <div>
+                    <p class="eyebrow">Security</p>
+                    <h2 id="security-heading">Password policy &amp; sign-in lockout</h2>
+                    <p class="card-subtitle">Enforced for new accounts and password changes, and applied to sign-in lockouts immediately.</p>
+                </div>
+            </div>
+            <div class="form-grid">
+                <div class="field">
+                    <label asp-for="PasswordMinLength"></label>
+                    <input asp-for="PasswordMinLength" class="form-control" type="number" min="6" max="128" inputmode="numeric" />
+                    <span asp-validation-for="PasswordMinLength" class="field-error"></span>
+                    <p class="field-hint">Minimum number of characters for every password (6–128).</p>
+                </div>
+                <div class="field">
+                    <label asp-for="MaxFailedLoginAttempts"></label>
+                    <input asp-for="MaxFailedLoginAttempts" class="form-control" type="number" min="1" max="50" inputmode="numeric" />
+                    <span asp-validation-for="MaxFailedLoginAttempts" class="field-error"></span>
+                    <p class="field-hint">Failed sign-ins allowed before the account is temporarily locked.</p>
+                </div>
+                <div class="field">
+                    <label asp-for="LockoutMinutes"></label>
+                    <div class="money-input">
+                        <input asp-for="LockoutMinutes" class="form-control" type="number" min="1" max="1440" inputmode="numeric" />
+                        <small>min</small>
+                    </div>
+                    <span asp-validation-for="LockoutMinutes" class="field-error"></span>
+                    <p class="field-hint">How long a locked account must wait before trying again.</p>
+                </div>
+                <div class="field">
+                    <span class="field-label">Required character types</span>
+                    <label class="check-row check-row-compact">
+                        <input asp-for="PasswordRequireUppercase" class="form-check-input" />
+                        <span>@Html.DisplayNameFor(m => m.PasswordRequireUppercase)</span>
+                    </label>
+                    <label class="check-row check-row-compact">
+                        <input asp-for="PasswordRequireLowercase" class="form-check-input" />
+                        <span>@Html.DisplayNameFor(m => m.PasswordRequireLowercase)</span>
+                    </label>
+                    <label class="check-row check-row-compact">
+                        <input asp-for="PasswordRequireDigit" class="form-check-input" />
+                        <span>@Html.DisplayNameFor(m => m.PasswordRequireDigit)</span>
+                    </label>
+                    <label class="check-row check-row-compact">
+                        <input asp-for="PasswordRequireNonAlphanumeric" class="form-check-input" />
+                        <span>@Html.DisplayNameFor(m => m.PasswordRequireNonAlphanumeric)</span>
+                    </label>
                 </div>
             </div>
         </section>

@@ -148,8 +148,10 @@ Light_Weight_POS/
 - `Product 1 ── * SaleItem` (restrict delete; sale items keep snapshots of name, SKU, barcode, unit price, taxability so history does not change when products are edited).
 - `Sale 1 ── * SaleItem` (cascade), `Sale 1 ── 1 Payment` (cascade, unique `SaleId`), `Sale * ── 1 ApplicationUser Cashier` (restrict).
 - `Product 1 ── * StockAdjustment`, `ApplicationUser 1 ── * StockAdjustment` (restrict); adjustments are the audit trail for opening stock, sales (−qty) and manual corrections.
-- `StoreSettings` is a singleton row (`Id = 1`), not identity-generated.
-- Unique indexes: `Products.Sku`, `Products.Barcode`, `Categories.Name`, `Sales.ReceiptNumber`, `Sales.CheckoutToken`, `Payments.SaleId`; query indexes on `Sales(Status, CreatedAtUtc)`, `Sales(CreatedAtUtc)`, `Payments(PaidAtUtc)`, `Payments(Method)`, `Products(IsActive, StockQuantity, ReorderThreshold)`, etc.
+- `StoreSettings` is a singleton row (`Id = 1`), not identity-generated; it also stores `LogoPath` (relative `images/brand/...` or null), receipt number format and the configurable password/lockout policy.
+- `Branch 1 ... * Product` (optional `Product.BranchId`; null means the product is shared across all branches) and `Branch 1 ... * Sale` (optional `Sale.BranchId`; legacy/unassigned sales are excluded only when a branch filter is applied). Branch deletion/restriction follows the history-safe `Restrict` convention; branches are managed by administrators on `/Branches`.
+- `AuditLog` rows are immutable operation records written through `AuditService` (login events, settings/user/product-photo/branch changes); administrators view them at `/Audit`.
+- Unique indexes: `Products.Sku`, `Products.Barcode`, `Categories.Name`, `Branches.Name`, `Sales.ReceiptNumber`, `Sales.CheckoutToken`, `Payments.SaleId`; query indexes on `Sales(Status, CreatedAtUtc)`, `Sales(CreatedAtUtc)`, `Sales(BranchId, CreatedAtUtc)`, `Payments(PaidAtUtc)`, `Payments(Method)`, `Products(IsActive, StockQuantity, ReorderThreshold)`, `Products(BranchId)`, etc.
 
 ---
 
@@ -199,14 +201,26 @@ At completion the payment row stores method, provider label, status `Captured`, 
 Editable by administrators on **Settings** and validated server-side (`StoreSettingsService.Validate`):
 
 - Store name (required, ≤ 100), address (≤ 200), phone (≤ 30), receipt footer (≤ 160), receipt prefix (normalised to 2–4 letters, uppercased; default `BM`).
+- **Store logo** (optional): uploaded/removed via `StoreLogoService` (JPG/PNG/WebP/GIF by content type and extension, ≤ 2 MB), stored as `images/brand/store-logo-{guid}{ext}` and surfaced in Settings preview, the sidebar brand mark, and receipt headers. Removing or replacing deletes the old file; audit records `SettingsUpdated`.
+- Receipt number format (max 64 chars, must include a sequence token; default `{PREFIX}-{DATE}-{SEQ:000000}`), with live client-side preview.
 - Tax rate 0–100%; exchange rate 1–100,000 KHR per USD (4 decimals); max manual discount 0–100%.
 - KHQR: enable switch, Bakong account ID (required ≤ 64 when enabled; trimmed, normalised to lowercase), merchant name (required when enabled, printable ASCII ≤ 25), city (required when enabled, ≤ 15), mobile number (optional, ≤ 25, digits/`+`/`-`/space), store label (≤ 25), terminal label (≤ 25), MCC (4 digits). Optional KHQR text fields are sanitised to printable ASCII for the payload.
+- **Security policy**: minimum password length 6–128 (default 10), required character classes, `MaxFailedLoginAttempts` 1–50 (default 5), `LockoutMinutes` 1–1440 (default 5). Updates apply live through `SecurityPolicyStore`/`DynamicIdentityOptions` and are audited (`SecurityPolicyChanged`).
+
+### Branches
+
+Branches are reference records managed by administrators (`/Branches`: name 2–100 unique, optional description/address ≤ 255, active toggle) and are now linked to products and sales:
+
+- `Product.BranchId` nullable: null means shared across all branches; a branch sees its own products plus shared ones.
+- `/Checkout` lets the cashier pick an active branch (`#checkout-branch`); the catalog is limited to that branch/shared products, and `Quote`/`PreviewQr`/`Complete` reject products belonging to another branch (or an inactive branch). The completed `Sale.BranchId` records the selling branch. Changing the branch resets the cart's quote/token/QR state and reloads the catalog.
+- Products, Inventory, Sales and Reports (Dashboard and Date-range) accept a `branchId` filter; Inventory/Sales show a Branch column, Reports show the selected branch name, and stock-alert counts respect the branch filter. With no branch selected, reports cover all sales and all products.
+- Branches are not yet linked to users/cashiers or settings (settings remain company-wide).
 
 ---
 
 ## Roles and permissions
 
-Roles: **Administrator**, **Manager**, **Cashier**. Accounts are created only by an administrator — there is no public sign-up. Deactivating a user or changing their role refreshes the security stamp, so existing sessions are invalidated within the 2-minute security-stamp validation interval; inactive users cannot sign in.
+Roles: **Administrator**, **Manager**, **Cashier**. Accounts are created only by an administrator — there is no public sign-up. Deactivating a user or changing their role refreshes the security stamp, so existing sessions are invalidated within the 2-minute security-stamp validation interval; inactive users cannot sign in. Sign-in accepts **email or phone number** (identifiers containing `@` use email; otherwise digits are matched against the unique normalized phone number) and requires a local SVG CAPTCHA (`GET /Account/Captcha`, single-use, 5-minute expiry). Passwords and lockout follow the configured `StoreSettings` policy rather than hardcoded values.
 
 | Area | Administrator | Manager | Cashier |
 |---|---|---|---|
@@ -220,8 +234,11 @@ Roles: **Administrator**, **Manager**, **Cashier**. Accounts are created only by
 | Reports (dashboard, date range) | ✔ | ✔ | ✘ |
 | Store settings (incl. KHQR, tax, FX, discount cap) | ✔ | ✘ | ✘ |
 | Users (create, edit, role, lockout, activate/deactivate) | ✔ | ✘ | ✘ |
+| Branches (`/Branches` reference management) | ✔ | ✘ | ✘ |
+| Audit trail (`/Audit`) | ✔ | ✘ | ✘ |
+| Branch filters on Products/Inventory/Sales/Reports | ✔ | ✔ | ✔ (Sales own only) |
 
-Landing page after sign-in: Administrator/Manager → `/Reports`; Cashier → `/Checkout`. Unauthorized page requests redirect to `/Account/AccessDenied`; unauthorized API requests get `403` `application/problem+json`.
+Landing page after sign-in: Administrator/Manager → `/Reports`; Cashier → `/Checkout`. Unauthorized page requests redirect to `/Account/AccessDenied`; unauthorized API requests get `403` `application/problem+json`. Desktop sidebar has a **Hide menu / Show menu** toggle persisted in `localStorage` (`lwpos.nav.hidden`); it is hidden at ≤1080px where the off-canvas hamburger is used.
 
 ---
 
@@ -323,6 +340,10 @@ dotnet ef migrations script --idempotent --project src\LightWeightPOS.Web --star
 
 `20261228062006_KhrBaseCurrency.cs` switches the base currency to KHR: product `UnitPrice`/`CostPrice` become whole-riel `decimal(18,0)`; `SaleItems.UnitPriceKhr`/`LineTotalKhr`; `Sales.SubtotalKhr`/`DiscountTotalKhr`/`TaxTotalKhr` alongside existing KHR total and USD equivalent columns; `Payments.AmountKhr`/`ChangeAmountKhr`. This migration renames/reinterprets legacy USD columns rather than converting historical values, so a database created before this migration should be dropped and re-seeded (or migrated with custom data conversion) — the Development workflow below recreates it.
 
+`20261230043559_PosFeatureExpansion.cs` adds `AuditLogs`, `Branches`, `Products.ImagePath`, `StoreSettings.ReceiptNumberFormat` and the security-policy columns. `20261231021824_AddBranchScopingAndStoreLogo.cs` adds `Products.BranchId`, `Sales.BranchId`, `StoreSettings.LogoPath`, their indexes/FKs, and the branch-scoped query indexes.
+
+The app can also run on EF InMemory in Development (`Database:Provider=InMemory`), which uses `EnsureCreated` and in-memory transaction/receipt-generator implementations; this is dev/test-only. Clear `$env:Database__Provider` before running `dotnet ef` commands.
+
 To regenerate the migration after model changes:
 
 ```powershell
@@ -335,8 +356,9 @@ dotnet ef migrations add <Name> --project src\LightWeightPOS.Web --startup-proje
 Runs only when `Database:SeedOnStartup=true` and `Seed:Enabled=true`. It is idempotent: roles and users are created if missing, settings are created once, and the catalog/sample sales exist only when there are no products yet.
 
 - **3 roles** and **3 users**: Administrator (`admin@lightweightpos.local`), Manager (`manager@lightweightpos.local`), Cashier (`cashier@lightweightpos.local`) with the display names above and the passwords you set in secrets.
-- **Default store settings**: "Borey Mart", Phnom Penh address and phone, receipt footer, prefix `BM`, 10% tax, 4,100 KHR/USD, 30% max manual discount, KHQR enabled with merchant `Borey Mart` / city `Phnom Penh` / MCC `5999` / Bakong account `boreymart@acleda` and example mobile/labels.
-- **Catalog**: 6 categories (Beverages, Snacks, Groceries, Household, Personal Care, Fresh) and 26 products with unique SKUs/barcodes (EAN-style `8850001000xxx`), round whole-riel KHR prices/costs (e.g. water 3,000 KHR, rice 26,500 KHR, eggs 10,000 KHR), taxability (fresh items are non-taxable), final on-hand stock and reorder thresholds. The final stock includes **3 low-stock items** (Sting Energy Drink 7 ≤ 10, Roasted Cashews 5 ≤ 6, Shampoo 6 ≤ 6) and **2 out-of-stock items** (Canned Sardines 0, Bath Soap 0).
+- **Branches**: `Main Branch` (head store) and sample `Tuol Kork Branch`; seeded products and sample sales are linked to `Main Branch`, with an optional branch assignment available on product create/edit and other branches can be created via `/Branches`. Re-running seed keeps existing branches and only adds missing ones.
+- **Default store settings**: "Borey Mart", Phnom Penh address and phone, receipt footer, prefix `BM`, receipt number format `{PREFIX}-{DATE}-{SEQ:000000}`, no logo (sidebar uses initials/fallback icon), 10% tax, 4,100 KHR/USD, 30% max manual discount, KHQR enabled with merchant `Borey Mart` / city `Phnom Penh` / MCC `5999` / Bakong account `boreymart@acleda` and example mobile/labels, and the default security policy (min length 10, all character classes, 5 attempts / 5-minute lockout).
+- **Catalog**: 6 categories (Beverages, Snacks, Groceries, Household, Personal Care, Fresh) and 33 products (including 7 coffee items) with unique SKUs/barcodes (EAN-style `8850001000xxx`), round whole-riel KHR prices/costs (e.g. water 3,000 KHR, rice 26,500 KHR, eggs 10,000 KHR), taxability (fresh items are non-taxable), final on-hand stock and reorder thresholds; every seeded product has an image at `wwwroot/images/products/seed-<sku>.png`, and seeded products belong to `Main Branch`. The final stock includes **3 low-stock items** (Sting Energy Drink 7 ≤ 10, Roasted Cashews 5 ≤ 6, Shampoo 6 ≤ 6) and **2 out-of-stock items** (Canned Sardines 0, Bath Soap 0).
 - **Sample sales history** (when `Seed:IncludeSampleSales=true`): deterministic (`Random(20261225)`), 4–9 sales per day plus 2 on weekends for each of the **previous 35 days, never today**, with 1–4 lines, 1–3 units per line, ~14% chance of a 5% manager discount, KHR-primary payment mix — about 38% cash KHR, 12% cash USD, 36% KHQR (70% KHR / 30% USD) and 14% card USD — and receipt numbers `BM-yyyyMMdd-000001…` dated in the past. Sale and payment rows store KHR base amounts plus USD equivalents at the captured rate. Opening stock is computed as final stock + quantity sold, and a chained `StockAdjustment` is written for opening stock and every sale line, so the seeded on-hand quantities end exactly at the catalogue values (verified by the code and the smoke tests). Today's receipt sequence is untouched, so the first real sale today gets `…-000001`.
 - Everything is written in a few `SaveChanges` batches; if sample generation would drive stock negative the seed throws rather than persisting inconsistent data.
 
@@ -365,7 +387,7 @@ dotnet restore LightWeightPOS.sln
 # 2) Build (expect 0 warnings, 0 errors)
 dotnet build LightWeightPOS.sln
 
-# 3) Run the automated tests (expect 103 passed)
+# 3) Run the automated tests (expect 119 passed)
 dotnet test LightWeightPOS.sln --no-build
 
 # 4) One-time dev secrets for seeding (see Configuration)
@@ -414,8 +436,8 @@ No JS build toolchain, no CSS framework, no client-side packages — the front e
 ## Security notes
 
 - **Authentication**: ASP.NET Core Identity with cookie auth (`BoreyMart.Auth`, HttpOnly, SameSite=Lax, 8-hour sliding expiration). Login/logout are custom MVC actions (`AccountController`); no public registration endpoints exist. `Logout` requires authentication.
-- **Passwords**: minimum 10 chars, upper + lower + digit + non-alphanumeric, 4 unique chars; hashed by Identity's `PasswordHasher` (no custom crypto, no passwords in config). Seed passwords come from user-secrets/environment only.
-- **Lockout**: 5 failed attempts → 5-minute lockout per user, applied on password sign-in. Inactive users cannot sign in (and deactivation/role change refreshes the security stamp).
+- **Passwords**: policy is configuration-driven via `StoreSettings`/`SecurityPolicyStore`/`DynamicIdentityOptions` (default min length 10, upper + lower + digit + non-alphanumeric, required unique chars 1); hashed by Identity's `PasswordHasher` (no custom crypto, no passwords in config). Seed passwords come from user-secrets/environment only.
+- **Lockout**: configurable via `StoreSettings` (default 5 failed attempts → 5-minute lockout per user), applied on password sign-in. Inactive users cannot sign in (and deactivation/role change refreshes the security stamp). Login requires a single-use local SVG CAPTCHA (`ICaptchaService`); phone or email identifiers are accepted.
 - **Authorization**: role checks on every controller/action as per the permissions matrix (`Roles.Management = Administrator,Manager`), with server-side confirmation of discount permission on checkout. Sales history filters cashiers to their own `CashierId`.
 - **Antiforgery**: `AutoValidateAntiforgeryToken` added globally as an MVC filter; forms include the token; `checkout.js`/`app.js` send it as the `RequestVerificationToken` header for JSON POSTs. Cookie is HttpOnly + SameSite=Strict. API posts without a valid header token are rejected with `400`.
 - **Security headers** on every response (including errors and static files): `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: same-origin`, `Permissions-Policy` (camera/microphone/geolocation/payment/usb disabled), `Cross-Origin-Opener-Policy: same-origin`, and CSP `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`. No inline scripts; the only inline style allowance is for dynamic widths/colors in Razor views.
@@ -430,7 +452,7 @@ No JS build toolchain, no CSS framework, no client-side packages — the front e
 
 ## Test suite
 
-`tests/LightWeightPOS.Tests` contains **103 tests** (all passing):
+`tests/LightWeightPOS.Tests` contains **119 tests** (all passing):
 
 | File | Coverage |
 |---|---|
@@ -438,9 +460,11 @@ No JS build toolchain, no CSS framework, no client-side packages — the front e
 | `KhqrPayloadBuilderTests.cs` | CRC-16/CCITT-FALSE check value (`"123456789"` → `0x29B1`) and self-consistency, root TLV structure (tags 00/01/29/52/53/54/58/59/60/62/99/63), nested Bakong account, additional data and timestamps, CRC coverage, USD vs KHR formatting, optional field omission, ASCII sanitisation/clipping, invalid input guards. |
 | `TimeZoneHelperTests.cs` | Local↔UTC conversion, inclusive local date range → half-open UTC bounds, fallback to UTC for unknown/blank IDs, `Asia/Phnom_Penh` resolution on this runtime, offset formatting. |
 | `StoreSettingsServiceTests.cs` | Validation of every field, boundary values, normalisation (prefix, Bakong account, trimming), default settings creation, invalid updates not persisting, disabling KHQR. |
-| `CheckoutServiceTests.cs` | Server-side KHR repricing and USD equivalents, default payment currency KHR, discounts by role/cap, stock/validation errors, quotes never mutating data, KHQR preview (USD/KHR, bill numbers, expiry, invalid currency/bill, disabled configuration), cash KHR/USD change and rounding, invalid tenders leaving no rows, idempotent retry (same sale, single receipt number and stock movement), token conflict across cashiers, completion stock failure, manual card reference rules, configured gateway approval/decline, card USD-only, KHQR completion with and without bill number, disabled KHQR, unknown payment method. |
-| `ReportServiceTests.cs` | Dashboard today/month KPIs in KHR with USD equivalents, 14-day and 12-month series, top items ordering, payment mix incl. cash currency split, stock alert counts, range totals and every daily row including zero days, empty periods, invalid bounds, 366-day span, store-time-zone grouping across day boundaries (UTC vs `Asia/Phnom_Penh`). |
-| `WebAppSmokeTests.cs` | Boots the real `Program` pipeline with `WebApplicationFactory`, substituting only the EF provider (InMemory), transaction coordinator (no-op) and receipt number generator (fake). Runs the real startup `DbInitializer` and asserts: anonymous page redirects and API 401 `application/problem+json`, security headers, login page and 404 page rendering, seeded 6 categories / 26 products / 3 users / settings / 100+ sample sales with KHR-consistent totals and stock, cashier sign-in, POS page configuration attributes (KHR cash default), catalog API, KHR quote math, cashier discount rejection, KHR cash completion with change, idempotent retry with a single stock deduction, sales history/details, management-page denials, logout invalidation, antiforgery requirement on JSON POSTs, 422 problem details with field keys, manager reports/inventory access vs users denial, admin settings/users access, and lockout after five failed passwords. |
+| `CheckoutServiceTests.cs` | Server-side KHR repricing and USD equivalents, default payment currency KHR, discounts by role/cap, stock/validation errors, quotes never mutating data, branch restriction/shared products for quote and completion (sale records branch; another branch's product rejected), KHQR preview (USD/KHR, bill numbers, expiry, invalid currency/bill, disabled configuration), cash KHR/USD change and rounding, invalid tenders leaving no rows, idempotent retry (same sale, single receipt number and stock movement), token conflict across cashiers, completion stock failure, manual card reference rules, configured gateway approval/decline, card USD-only, KHQR completion with and without bill number, disabled KHQR, unknown payment method. |
+| `ReportServiceTests.cs` | Dashboard today/month KPIs in KHR with USD equivalents, 14-day and 12-month series, top items ordering, payment mix incl. cash currency split, stock alert counts, branch-filtered dashboard/range sales and branch-aware stock alerts, range totals and every daily row including zero days, empty periods, invalid bounds, 366-day span, store-time-zone grouping across day boundaries (UTC vs `Asia/Phnom_Penh`). |
+| `ReceiptNumberFormatterTests.cs` | Receipt template tokens/formatting, defaults and fallback, validation; security-policy validation ranges. |
+| `StoreLogoServiceTests.cs` | Logo upload stores `images/brand/store-logo-{guid}.ext` and updates `StoreSettings.LogoPath`, replacement deletes the old file, remove deletes and clears path, repeated remove is a no-op, and unsupported type/extension, empty/missing/oversized (>2 MB) files are rejected without side effects. |
+| `WebAppSmokeTests.cs` | Boots the real `Program` pipeline with `WebApplicationFactory`, substituting only the EF provider (InMemory), transaction coordinator (no-op) and receipt number generator (fake). Runs the real startup `DbInitializer` and asserts: anonymous page redirects and API 401 `application/problem+json`, security headers, login page and 404 page rendering, seeded 6 categories / 33 products / 3 users / settings / 100+ sample sales with KHR-consistent totals and stock, cashier sign-in, POS page configuration attributes (KHR cash default), catalog API, KHR quote math, cashier discount rejection, KHR cash completion with change, idempotent retry with a single stock deduction, sales history/details, management-page denials, logout invalidation, antiforgery requirement on JSON POSTs, 422 problem details with field keys, manager reports/inventory access vs users denial, admin settings/users access, and lockout after five failed passwords. |
 
 `TestFakes.cs` provides the fixed clock (`FixedTimeProvider`), `FixedReceiptNumberGenerator`, `NoOpTransactionCoordinator`, `FakeQrCodeRenderer` and `FakeCardPaymentGateway`; tests use xUnit's `Assert` exclusively and do not touch a real database or network.
 
@@ -453,9 +477,9 @@ Run through this after starting the app against SQL Server (Development profile 
 ### A. Startup, database and seed
 
 - [ ] `dotnet build LightWeightPOS.sln` → 0 warnings, 0 errors.
-- [ ] `dotnet test LightWeightPOS.sln --no-build` → 103 passed.
+- [ ] `dotnet test LightWeightPOS.sln --no-build` → 119 passed.
 - [ ] First `dotnet run` with Development profile and seed secrets completes without errors; logs mention migrations applied and seeded categories/products/sales/users.
-- [ ] In SSMS/`sqlcmd`: `BoreyMartPos` database exists with `dbo.ReceiptNumberSequence`, `AspNetUsers`, `Products` (26 rows), `Categories` (6), `Sales` (seeded history, none dated today local), `StockAdjustments`, `Payments`, `StoreSettings`.
+- [ ] In SSMS/`sqlcmd`: `BoreyMartPos` database exists with `dbo.ReceiptNumberSequence`, `AspNetUsers`, `Products` (33 rows), `Categories` (6), `Branches` (2 seeded), `AuditLogs`, `Sales` (seeded history, none dated today local), `StockAdjustments`, `Payments`, `StoreSettings`.
 - [ ] `SELECT NEXT VALUE FOR dbo.ReceiptNumberSequence` returns 1 before the first live sale (seeded sales did not consume the sequence).
 - [ ] Restarting the app does not duplicate roles/users/products/sales (seed is idempotent).
 
@@ -476,9 +500,10 @@ Run through this after starting the app against SQL Server (Development profile 
 - [ ] Create a product (name, SKU, barcode, category, KHR price, KHR cost, tax flag, opening stock, reorder threshold; the form shows the USD equivalent at the current rate) → appears in the list and on the POS catalogue; duplicate SKU/barcode and invalid values (including non-whole-riel prices) are rejected with field errors.
 - [ ] Edit a product's price/name → POS quote reflects the new price on the next cart change; historical sale details still show the old snapshot.
 - [ ] Deactivate a product → it disappears from the POS catalogue and cannot be sold (API returns `422`), but remains visible in history/filters as designed.
-- [ ] `/Inventory` lists all products with stock, threshold, status; `Low stock only` filter shows the 3 low + 2 out-of-stock seed items; search works.
+- [ ] `/Inventory` lists all products with stock, threshold, status; `Low stock only` filter shows the 3 low + 2 out-of-stock seed items; search and Branch filter/column work.
 - [ ] Adjust stock (add a positive and a negative adjustment with a reason/note) → stock updates, the adjustment appears in history/recent movements with user and timestamp, and negative stock is prevented or flagged per UI validation.
 - [ ] Deactivate/reactivate a category on `/Categories`; validation prevents duplicate or blank names.
+- [ ] `/Products` branch filter shows only products assigned to the selected branch plus shared products; product create/edit can assign a branch (or leave shared) and details show the branch.
 
 ### D. Checkout — catalog, cart and pricing
 
@@ -503,8 +528,8 @@ Run through this after starting the app against SQL Server (Development profile 
 
 ### F. Sales history
 
-- [ ] `/Sales` lists newest first with pagination; search by receipt number or cashier; filter by date range and payment method; cashier results exclude other cashiers' sales even when manipulating query parameters (server-side filter).
-- [ ] `/Sales/Details/{id}` shows items, KHR totals with USD equivalents, payment information and print button; cashier cannot open another cashier's sale (denied/not found).
+- [ ] `/Sales` lists newest first with pagination; search by receipt number or cashier; filter by date range, payment method and branch; Branch column shows the sale branch; cashier results exclude other cashiers' sales even when manipulating query parameters (server-side filter).
+- [ ] `/Sales/Details/{id}` shows items, KHR totals with USD equivalents, branch, payment information, uploaded receipt logo/initials and print button; cashier cannot open another cashier's sale (denied/not found).
 - [ ] `/Sales/Details/{nonexistent}` returns the friendly 404 page.
 
 ### G. Reports
@@ -517,6 +542,11 @@ Run through this after starting the app against SQL Server (Development profile 
 ### H. Settings and users
 
 - [ ] `/Settings` loads current values; invalid values (blank store name, tax > 100, exchange rate ≤ 0, missing Bakong account while KHQR enabled, bad MCC) are rejected with messages and nothing is saved.
+- [ ] Upload a store logo on `/Settings` (PNG/JPG/WebP/GIF ≤ 2 MB) → preview, sidebar brand mark and new sale receipts show the logo; invalid type/oversized upload is rejected; Remove logo deletes the file and falls back to the icon/initials. Upload/remove is logged in `/Audit`.
+- [ ] `/Branches` (administrator only): create/edit/toggle a branch; duplicate name rejected; non-admins get Access Denied.
+- [ ] `/Reports` and `/Reports/Range` accept a branch filter; dashboard subtitle shows the selected branch, and KPIs/logs/stock alerts are scoped to that branch; "All branches" restores all-branch totals.
+- [ ] `/Checkout` branch picker limits the catalog to the selected branch + shared products; changing branch reloads the catalog and clears stale quote/token/QR cart state; completing a sale stores the branch and receipt detail shows it; trying to sell another branch's product via API returns `422`.
+- [ ] Sidebar **Hide menu / Show menu** toggle hides and restores the desktop sidebar, remembers the choice in `localStorage` (`lwpos.nav.hidden`) across reloads/navigation, and is not shown at ≤1080px (where the off-canvas hamburger remains the single menu control).
 - [ ] Valid change of tax rate/exchange rate/discount cap/receipt prefix takes effect on the next quote and sale; receipt numbers use the normalised prefix; a new QR uses the new KHQR merchant details.
 - [ ] Disabling KHQR and completing a cash sale works; POS no longer offers KHQR.
 - [ ] `/Users` lists users with role and active state; create a new user (strong password enforcement shown), duplicate email rejected; edit name/role/active state; the last administrator cannot be deactivated/locked out (per controller safeguards); deactivating a user or changing role forces re-login within 2 minutes; deactivated users cannot sign in.
@@ -537,7 +567,8 @@ Run through this after starting the app against SQL Server (Development profile 
 - **Barcode scanner**: scanners are assumed to act as keyboard wedges (fast keystrokes + Enter) into the product search box, which adds an exact barcode/SKU match to the cart.
 - **Tax**: one global rate applied to taxable products; prices are tax-exclusive. Multiple tax classes, tax-inclusive pricing or per-line overrides are not implemented.
 - **Discounts**: order-level percentage only (no per-line discounts, coupons, loyalty or fixed-amount discounts). Manual discounts are capped by `MaxManualDiscountPercent` for Manager/Administrator; cashiers cannot discount.
-- **Inventory**: stock is single-location on-hand quantity. No purchase orders, suppliers, goods-receiving workflow, stocktakes or returns/refunds; corrections are audited manual adjustments. Sales are never edited; the schema supports a `SaleStatus.Voided` value but no void/refund UI is included.
+- **Inventory**: stock is single-location on-hand quantity; products can be assigned to a branch (or shared), and reports/inventory views can filter by branch, but there is no per-branch stock quantity yet. No purchase orders, suppliers, goods-receiving workflow, stocktakes or returns/refunds; corrections are audited manual adjustments. Sales are never edited; the schema supports a `SaleStatus.Voided` value but no void/refund UI is included.
+- **Branches**: reference data linked to products and sales for filtering/checkout scoping. Users/cashiers are not yet assigned to branches, and settings/prices remain company-wide; stock is not tracked per branch.
 - **Exchange rate**: a single admin-configured KHR-per-USD rate (4 decimal places); all prices and totals are KHR and USD amounts are derived equivalents computed at quote/completion time. The rate used is stored on each sale/payment. Card payments remain USD-only and are authorized for the derived USD total.
 - **Time zone**: business dates, reports, receipt date stamps and dashboard "today" use `Store:TimeZoneId` (default `Asia/Phnom_Penh`). The host must be able to resolve that ID (IANA IDs work on Windows with ICU, which .NET 11 ships).
 - **Users**: administrators create accounts and set initial passwords (no email invites, password reset emails or self-service reset; no two-factor authentication enabled by default). Lockout and security stamps are enabled.
@@ -553,15 +584,17 @@ Run through this after starting the app against SQL Server (Development profile 
 Performed here (Windows, .NET SDK 11.0.101, Node available, SQL Server Express at `localhost\SQLEXPRESS`):
 
 - `dotnet build LightWeightPOS.sln` → succeeded, **0 warnings, 0 errors**.
-- `dotnet test LightWeightPOS.sln --no-build` → **103 passed, 0 failed** (unit tests + `WebApplicationFactory` integration smoke tests that run the real startup seeding, Identity login/logout, lockout, antiforgery, checkout quote/complete/retry, stock deduction, sales views, reports and role restrictions against an in-memory EF provider).
+- `dotnet test LightWeightPOS.sln --no-build` → **119 passed, 0 failed** (unit tests + `WebApplicationFactory` integration smoke tests that run the real startup seeding, Identity login/logout, lockout, antiforgery, checkout quote/complete/retry, stock deduction, sales views, reports and role restrictions against an in-memory EF provider; includes branch scoping and store-logo tests).
 - Dropped and recreated `BoreyMartPos` on SQL Server Express; `dotnet ef database update` applied `InitialCreate` then `KhrBaseCurrency`. Verified in `INFORMATION_SCHEMA.COLUMNS` that product `UnitPrice`/`CostPrice` are `decimal(18,0)` and KHR/USD sale/payment columns exist with the expected precision (rates `decimal(18,4)`).
-- Starting the built host in Development against `localhost\SQLEXPRESS` (`BoreyMartPos`) migrated and seeded 3 roles, 3 users, default settings, 6 categories, 26 products (water 3,000 KHR / cost 1,800 KHR, etc.), 232 sample sales and 607 stock movements; sale/payment rows store KHR base amounts plus USD equivalents (145 KHR vs 87 USD payments in the generated mix).
+- Starting the built host in Development against `localhost\SQLEXPRESS` (`BoreyMartPos`) migrated and seeded 3 roles, 3 users, default settings, 6 categories, 33 products (including 7 coffee items, all with seed photos; water 3,000 KHR / cost 1,800 KHR, etc.), 232 sample sales and 614 stock movements; sale/payment rows store KHR base amounts plus USD equivalents (145 KHR vs 87 USD payments in the generated mix).
 - Live HTTP smoke against that host (Node `fetch`, admin login with antiforgery): `/Checkout` returned `200` with KHR total markup and `data-cash-currency="Khr"`; `/api/catalog` returned water `unitPriceKhr=3000`, `unitPriceUsd=0.73`, stock 48; `/api/checkout/quote` for 2 × water returned `subtotalKhr=6000`, `taxTotalKhr=600`, `totalKhr=6600`, `totalUsd=1.61` at rate `4100`; `/api/checkout/complete` with KHR cash tender 10,000 returned `200` with receipt `BM-20261228-000001`, `changeAmount=3400`, `changeAmountKhr=3400`, `changeAmountUsd=0.83`; retrying the same token returned the same sale/receipt with no extra stock deduction (stock moved 48 → 46 once); `/Sales/Details/{id}` returned `200` containing the receipt number and KHR total.
 - `node --check` passed for `wwwroot/js/app.js` and `wwwroot/js/checkout.js`.
 - Anonymous checks: `/Account/Login` returned `200`, `/Checkout` redirected (`302`), `/api/catalog` returned `401`.
+- Browser QA via Playwright against the live SQL Server-backed Development host (freshly dropped/re-seeded `BoreyMartPos`, 2 branches: Main Branch and Tuol Kork Branch): admin login with CAPTCHA; Settings logo upload, preview, sidebar display, remove and re-upload; Products branch filter/reassignment and details subtitle; Checkout branch picker (32 catalog cards at Main Branch, 1 at Tuol Kork) and completed a cash sale at Tuol Kork (sale `BranchId=2`); `/Sales/Details/231` shows the uploaded receipt logo (loaded) and `Tuol Kork Branch`; `/Sales?branchId=2` (1 row) vs branch 1 (12 rows); `/Inventory?branchId=2` (13 rows, only branch/shared products) vs branch 1 (24 rows); `/Reports?branchId=2` and `/Reports/Range?...&branchId=2` scoped KPIs/rows; desktop nav Hide/Show menu toggle, `localStorage` persistence across reload and restore; mobile (800px) smoke check showing one hamburger and working off-canvas sidebar. No console/page errors were observed in the exercised flows; screenshots were saved under `src/LightWeightPOS.Web/.playwright-mcp/`.
+- Latest migration `20261231021824_AddBranchScopingAndStoreLogo` was applied after dropping/recreating the dev database; `sqlcmd` confirmed seeded branches/products/sales linkage and settings logo path.
 
 Not performed here:
 
-- A full browser click-through of the checkout/report UI against the live database. The API/seed/page-response path is verified as above; use the [Manual verification checklist](#manual-verification-checklist) for the UI flows (dialog interactions, KHQR dialog, printing, responsiveness).
+- Exhaustive manual checklist coverage of every dialog/print/keyboard flow and every responsive breakpoint (e.g. KHQR/card checkout overlays, printing, full 390px mobile walkthrough, non-admin branch/audit/settings denial flows) still needs a human or additional browser pass; use the [Manual verification checklist](#manual-verification-checklist). The Playwright pass above covered login, logo, branches, checkout, sales, inventory, reports, nav toggle and an 800px mobile smoke check.
 
 Issues found and fixed during verification (for reference): Razor views were relocated from `Web/Views` to `Views` so compiled view identifiers match MVC's lookup; API 401/403 responses now write `application/problem+json`; the custom status-code page now binds the code from the `{id}` route value; `AccountController.Logout` now actually requires authentication (the class-level `[AllowAnonymous]` had overridden its `[Authorize]`); the checkout JS discards stale in-flight KHQR previews when the cart/currency changes; `PricingEngine` now rounds the unit price before extending line totals; and `SqlReceiptNumberGenerator` now executes `SELECT NEXT VALUE FOR dbo.[ReceiptNumberSequence]` directly on the current connection/transaction because EF's `SqlQueryRaw` wrapper (`SELECT TOP(2) ... FROM (SELECT NEXT VALUE FOR ...)`) is rejected by SQL Server (error 11719).

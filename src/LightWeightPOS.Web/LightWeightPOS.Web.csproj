@@ -12,6 +12,7 @@
     <!-- Identity + EF Core persistence (SQL Server). -->
     <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="11.0.1" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="11.0.1" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.InMemory" Version="11.0.1" />
 
     <!-- Design-time only: powers `dotnet ef migrations` and `dotnet ef database update`. -->
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="11.0.1">

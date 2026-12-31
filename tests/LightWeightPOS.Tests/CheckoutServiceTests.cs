@@ -969,4 +969,67 @@ public sealed class CheckoutServiceTests
             CompleteRequest(Guid.NewGuid(), new PaymentRequest { Method = (PaymentMethod)99, TenderedAmount = 10m }, 0m, (fx.Rice.Id, 1)),
             Fixture.CashierId, true), "payment.method", 422);
     }
+
+    [Fact]
+    public async Task Quote_WithBranch_RestrictsProductsToBranchAndSharedCatalogue()
+    {
+        using var fx = new Fixture();
+        var now = fx.Clock.GetUtcNow().UtcDateTime;
+        var main = new Branch { Name = "Main Branch", IsActive = true, CreatedAtUtc = now, UpdatedAtUtc = now };
+        var kork = new Branch { Name = "Tuol Kork Branch", IsActive = true, CreatedAtUtc = now, UpdatedAtUtc = now };
+        var closed = new Branch { Name = "Closed Branch", IsActive = false, CreatedAtUtc = now, UpdatedAtUtc = now };
+        fx.Db.Branches.AddRange(main, kork, closed);
+        fx.Db.SaveChanges();
+        fx.Rice.BranchId = main.Id;
+        fx.Db.SaveChanges();
+        var service = fx.CreateService();
+
+        // Eggs is shared (null BranchId), so it can be sold at any branch.
+        var shared = QuoteRequest(0m, (fx.Eggs.Id, 1));
+        shared.BranchId = kork.Id;
+        var sharedQuote = await service.QuoteAsync(shared, canApplyDiscount: false);
+        Assert.Equal(9840m, sharedQuote.TotalKhr);
+
+        // Rice belongs to Main Branch, so Tuol Kork rejects it.
+        var wrongBranch = QuoteRequest(0m, (fx.Rice.Id, 1));
+        wrongBranch.BranchId = kork.Id;
+        await ExpectError(() => service.QuoteAsync(wrongBranch, canApplyDiscount: true), "items", 422);
+
+        var ownBranch = QuoteRequest(0m, (fx.Rice.Id, 1));
+        ownBranch.BranchId = main.Id;
+        var ownQuote = await service.QuoteAsync(ownBranch, canApplyDiscount: true);
+        Assert.Equal(15785m, ownQuote.TotalKhr);
+
+        var inactiveBranch = QuoteRequest(0m, (fx.Eggs.Id, 1));
+        inactiveBranch.BranchId = closed.Id;
+        await ExpectError(() => service.QuoteAsync(inactiveBranch, canApplyDiscount: false), "branchId", 422);
+    }
+
+    [Fact]
+    public async Task Complete_WithBranch_RecordsSaleBranchAndRejectsProductFromAnotherBranch()
+    {
+        using var fx = new Fixture();
+        var now = fx.Clock.GetUtcNow().UtcDateTime;
+        var main = new Branch { Name = "Main Branch", IsActive = true, CreatedAtUtc = now, UpdatedAtUtc = now };
+        var kork = new Branch { Name = "Tuol Kork Branch", IsActive = true, CreatedAtUtc = now, UpdatedAtUtc = now };
+        fx.Db.Branches.AddRange(main, kork);
+        fx.Db.SaveChanges();
+        fx.Rice.BranchId = main.Id;
+        fx.Db.SaveChanges();
+        var service = fx.CreateService();
+
+        var rejected = CompleteRequest(Guid.NewGuid(), Cash(16000m, CurrencyCode.Khr), 0m, (fx.Rice.Id, 1));
+        rejected.BranchId = kork.Id;
+        await ExpectError(() => service.CompleteAsync(rejected, Fixture.CashierId, canApplyDiscount: true), "items", 422);
+        Assert.Empty(await fx.Db.Sales.ToListAsync());
+        Assert.Equal(5, (await fx.Db.Products.SingleAsync(p => p.Id == fx.Rice.Id)).StockQuantity);
+
+        var accepted = CompleteRequest(Guid.NewGuid(), Cash(16000m, CurrencyCode.Khr), 0m, (fx.Rice.Id, 1));
+        accepted.BranchId = main.Id;
+        var result = await service.CompleteAsync(accepted, Fixture.CashierId, canApplyDiscount: true);
+
+        var sale = await fx.Db.Sales.SingleAsync(s => s.Id == result.SaleId);
+        Assert.Equal(main.Id, sale.BranchId);
+        Assert.Equal(15785m, result.TotalKhr);
+    }
 }

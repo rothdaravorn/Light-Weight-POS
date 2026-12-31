@@ -34,11 +34,17 @@ public sealed class SaleConfiguration : IEntityTypeConfiguration<Sale>
         builder.HasIndex(s => s.CreatedAtUtc);
         builder.HasIndex(s => s.CashierId);
         builder.HasIndex(s => new { s.Status, s.CreatedAtUtc });
+        builder.HasIndex(s => new { s.BranchId, s.CreatedAtUtc });
 
         builder.HasOne(s => s.Cashier)
             .WithMany()
             .HasForeignKey(s => s.CashierId)
             .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasOne(s => s.Branch)
+            .WithMany()
+            .HasForeignKey(s => s.BranchId)
+            .OnDelete(DeleteBehavior.SetNull);
     }
 }
 

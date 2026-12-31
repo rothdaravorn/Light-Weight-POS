@@ -45,6 +45,13 @@ public sealed class InventoryService
             query = query.Where(p => p.Name.Contains(term) || p.Sku.Contains(term) || p.Barcode.Contains(term));
         }
 
+        if (filter.BranchId is > 0)
+        {
+            // Shared products (no branch) are stocked by every branch.
+            var branchId = filter.BranchId.Value;
+            query = query.Where(p => p.BranchId == branchId || p.BranchId == null);
+        }
+
         if (filter.LowStockOnly)
         {
             // Reorder alerts apply only to active products; deactivated products are never restocked.
@@ -73,7 +80,8 @@ public sealed class InventoryService
                 p.ReorderThreshold,
                 p.UnitPrice,
                 p.CostPrice,
-                p.IsActive
+                p.IsActive,
+                BranchName = p.Branch != null ? p.Branch.Name : null
             })
             .ToListAsync(cancellationToken);
 
@@ -88,9 +96,16 @@ public sealed class InventoryService
             p.UnitPrice,
             p.CostPrice,
             p.IsActive,
-            CatalogService.StockStatus(p.StockQuantity, p.ReorderThreshold))).ToList();
+            CatalogService.StockStatus(p.StockQuantity, p.ReorderThreshold),
+            p.BranchName)).ToList();
 
         var activeProducts = _db.Products.AsNoTracking().Where(p => p.IsActive);
+        if (filter.BranchId is > 0)
+        {
+            var branchId = filter.BranchId.Value;
+            activeProducts = activeProducts.Where(p => p.BranchId == branchId || p.BranchId == null);
+        }
+
         var activeProductCount = await activeProducts.CountAsync(cancellationToken);
         var lowStockCount = await activeProducts.CountAsync(p => p.StockQuantity <= p.ReorderThreshold, cancellationToken);
         var outOfStockCount = await activeProducts.CountAsync(p => p.StockQuantity <= 0, cancellationToken);
@@ -98,9 +113,17 @@ public sealed class InventoryService
             .Select(p => (decimal?)(p.StockQuantity * p.CostPrice))
             .SumAsync(cancellationToken) ?? 0m;
 
-        var adjustmentEntities = await _db.StockAdjustments.AsNoTracking()
+        var adjustmentQuery = _db.StockAdjustments.AsNoTracking()
             .Include(a => a.Product)
             .Include(a => a.AdjustedByUser)
+            .AsQueryable();
+        if (filter.BranchId is > 0)
+        {
+            var branchId = filter.BranchId.Value;
+            adjustmentQuery = adjustmentQuery.Where(a => a.Product.BranchId == branchId || a.Product.BranchId == null);
+        }
+
+        var adjustmentEntities = await adjustmentQuery
             .OrderByDescending(a => a.CreatedAtUtc)
             .ThenByDescending(a => a.Id)
             .Take(12)

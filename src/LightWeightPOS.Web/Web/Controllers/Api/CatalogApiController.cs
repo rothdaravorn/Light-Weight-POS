@@ -18,9 +18,9 @@ public sealed class CatalogApiController : ControllerBase
     }
 
     [HttpGet]
-    public async Task<ActionResult<CatalogResponse>> Get([FromQuery] string? search, [FromQuery] int? categoryId, CancellationToken cancellationToken)
+    public async Task<ActionResult<CatalogResponse>> Get([FromQuery] string? search, [FromQuery] int? categoryId, [FromQuery] long? branchId, CancellationToken cancellationToken)
     {
-        var response = await _catalog.GetAsync(search, categoryId, cancellationToken);
+        var response = await _catalog.GetAsync(search, categoryId, branchId, cancellationToken);
         return Ok(response);
     }
 }

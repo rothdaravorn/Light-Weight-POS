@@ -14,7 +14,8 @@
             ["search"] = filter.Search,
             ["from"] = filter.FromDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             ["to"] = filter.ToDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-            ["method"] = filter.PaymentMethod?.ToString()
+            ["method"] = filter.PaymentMethod?.ToString(),
+            ["branchId"] = filter.BranchId?.ToString(CultureInfo.InvariantCulture)
         }
     };
     string MethodIcon(PaymentMethod method) => method switch
@@ -69,6 +70,16 @@
                 @foreach (var method in Enum.GetValues<PaymentMethod>())
                 {
                     <option value="@method" selected="@(filter.PaymentMethod == method)">@Display.PaymentMethodLabel(method)</option>
+                }
+            </select>
+        </div>
+        <div class="field">
+            <label for="sales-branch">Branch</label>
+            <select id="sales-branch" name="branchId" class="form-control">
+                <option value="">All branches</option>
+                @foreach (var branch in Model.Branches)
+                {
+                    <option value="@branch.Id" selected="@(filter.BranchId == branch.Id)">@branch.Name@(branch.IsActive ? "" : " (inactive)")</option>
                 }
             </select>
         </div>
@@ -128,6 +139,7 @@
                         {
                             <th scope="col">Cashier</th>
                         }
+                        <th scope="col">Branch</th>
                         <th scope="col" class="num">Items</th>
                         <th scope="col">Payment</th>
                         <th scope="col" class="num">Total KHR</th>
@@ -147,6 +159,7 @@
                             {
                                 <td>@sale.CashierName</td>
                             }
+                            <td>@(string.IsNullOrWhiteSpace(sale.BranchName) ? "—" : sale.BranchName)</td>
                             <td class="num">@sale.ItemCount</td>
                             <td>
                                 <span class="tender-tag tender-@sale.PaymentMethod.ToString().ToLowerInvariant()">

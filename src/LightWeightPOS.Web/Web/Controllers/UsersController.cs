@@ -1,5 +1,6 @@
 ﻿using LightWeightPOS.Web.Helpers;
 using System.Security.Claims;
+using LightWeightPOS.Application.Audit;
 using LightWeightPOS.Application.Common;
 using LightWeightPOS.Authorization;
 using LightWeightPOS.Domain.Entities;
@@ -21,17 +22,20 @@ public sealed class UsersController : AppController
     private readonly SignInManager<ApplicationUser> _signInManager;
     private readonly TimeProvider _timeProvider;
     private readonly StoreOptions _storeOptions;
+    private readonly AuditService _audit;
 
     public UsersController(
         UserManager<ApplicationUser> userManager,
         SignInManager<ApplicationUser> signInManager,
         TimeProvider timeProvider,
-        IOptions<StoreOptions> storeOptions)
+        IOptions<StoreOptions> storeOptions,
+        AuditService audit)
     {
         _userManager = userManager;
         _signInManager = signInManager;
         _timeProvider = timeProvider;
         _storeOptions = storeOptions.Value;
+        _audit = audit;
     }
 
     [HttpGet]
@@ -50,6 +54,7 @@ public sealed class UsersController : AppController
                 Id = user.Id,
                 FullName = user.FullName,
                 Email = user.Email ?? user.UserName ?? string.Empty,
+                Phone = user.PhoneNumber ?? string.Empty,
                 Role = roles.FirstOrDefault() ?? "No role",
                 IsActive = user.IsActive,
                 CreatedAtLocal = TimeZoneHelper.FormatLocal(user.CreatedAtUtc, timeZone, "dd MMM yyyy"),
@@ -74,6 +79,12 @@ public sealed class UsersController : AppController
             ModelState.AddModelError(nameof(model.Role), "Choose a valid role.");
         }
 
+        var phone = string.IsNullOrWhiteSpace(model.Phone) ? null : model.Phone.Trim();
+        if (phone is not null && !await IsPhoneAvailableAsync(phone, null))
+        {
+            ModelState.AddModelError(nameof(model.Phone), "That phone number is already used by another account.");
+        }
+
         if (!ModelState.IsValid)
         {
             return View(model);
@@ -86,6 +97,7 @@ public sealed class UsersController : AppController
             Email = email,
             EmailConfirmed = true,
             FullName = model.FullName.Trim(),
+            PhoneNumber = phone,
             IsActive = true,
             CreatedAtUtc = _timeProvider.GetUtcNow().UtcDateTime
         };
@@ -105,6 +117,13 @@ public sealed class UsersController : AppController
             AddErrors(addRole);
             return View(model);
         }
+
+        await _audit.LogUserActionAsync(
+            AuditActions.UserCreated,
+            BuildActor(),
+            user.Id,
+            user.FullName,
+            $"Created {model.Role} account {email}.");
 
         FlashSuccess($"{model.FullName.Trim()} can now sign in as {model.Role}.");
         return RedirectToAction(nameof(Index));
@@ -126,6 +145,7 @@ public sealed class UsersController : AppController
             Email = user.Email ?? string.Empty,
             IsSelf = user.Id == CurrentUserId(),
             FullName = user.FullName,
+            Phone = user.PhoneNumber,
             Role = roles.FirstOrDefault() ?? Roles.Cashier,
             IsActive = user.IsActive,
             AvailableRoles = Roles.All.ToList()
@@ -157,6 +177,12 @@ public sealed class UsersController : AppController
             ModelState.AddModelError(nameof(model.Role), "Choose a valid role.");
         }
 
+        var phone = string.IsNullOrWhiteSpace(model.Phone) ? null : model.Phone.Trim();
+        if (phone is not null && !await IsPhoneAvailableAsync(phone, user.Id))
+        {
+            ModelState.AddModelError(nameof(model.Phone), "That phone number is already used by another account.");
+        }
+
         var roleChanged = !string.Equals(currentRole, model.Role, StringComparison.Ordinal);
         var activeChanged = user.IsActive != model.IsActive;
 
@@ -180,6 +206,7 @@ public sealed class UsersController : AppController
         }
 
         user.FullName = model.FullName.Trim();
+        user.PhoneNumber = phone;
         user.IsActive = model.IsActive;
         var update = await _userManager.UpdateAsync(user);
         if (!update.Succeeded)
@@ -206,6 +233,12 @@ public sealed class UsersController : AppController
             }
 
             changedSecurityStamp = true;
+            await _audit.LogUserActionAsync(
+                AuditActions.UserRoleChanged,
+                BuildActor(),
+                user.Id,
+                user.FullName,
+                $"Role changed from {currentRole} to {model.Role}.");
         }
 
         var passwordChanged = false;
@@ -221,8 +254,15 @@ public sealed class UsersController : AppController
 
             changedSecurityStamp = true;
             passwordChanged = true;
+            await _audit.LogUserActionAsync(
+                AuditActions.UserPasswordReset,
+                BuildActor(),
+                user.Id,
+                user.FullName,
+                "Administrator set a new password.");
         }
 
+        var wasActive = activeChanged && !model.IsActive;
         if (changedSecurityStamp || activeChanged)
         {
             // Invalidates existing cookies for deactivated users / old roles. Self refresh keeps the current admin signed in.
@@ -232,6 +272,16 @@ public sealed class UsersController : AppController
                 AddErrors(stamp);
                 return View(model);
             }
+        }
+
+        if (activeChanged)
+        {
+            await _audit.LogUserActionAsync(
+                wasActive ? AuditActions.UserDeactivated : AuditActions.UserActivated,
+                BuildActor(),
+                user.Id,
+                user.FullName,
+                wasActive ? "Account deactivated." : "Account reactivated.");
         }
 
         if (isSelf)
@@ -246,4 +296,30 @@ public sealed class UsersController : AppController
     }
 
     private string CurrentUserId() => User.FindFirstValue(ClaimTypes.NameIdentifier) ?? string.Empty;
+
+    private AuditActor BuildActor() => new(
+        CurrentUserId(),
+        User.Identity?.Name,
+        User.Identity?.Name,
+        Roles.Administrator,
+        HttpContext.Connection.RemoteIpAddress?.ToString());
+
+    private async Task<bool> IsPhoneAvailableAsync(string phone, string? ignoreUserId)
+    {
+        var normalized = NormalizePhone(phone);
+        if (normalized.Length == 0)
+        {
+            return true;
+        }
+
+        var others = await _userManager.Users.AsNoTracking()
+            .Where(u => u.PhoneNumber != null && u.PhoneNumber != "" && u.Id != ignoreUserId)
+            .Select(u => u.PhoneNumber!)
+            .ToListAsync();
+
+        return others.All(existing => NormalizePhone(existing) != normalized);
+    }
+
+    private static string NormalizePhone(string? phone) =>
+        string.Concat((phone ?? string.Empty).Where(char.IsDigit));
 }

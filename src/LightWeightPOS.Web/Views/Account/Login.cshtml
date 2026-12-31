@@ -7,17 +7,18 @@
 <div class="auth-card">
     <p class="eyebrow">Welcome back</p>
     <h1>Sign in to your counter</h1>
-    <p class="auth-subtitle">Use the Borey Mart account provided by your store administrator.</p>
+    <p class="auth-subtitle">Use the Light Weight POS account provided by your store administrator. Sign in with your email address or phone number.</p>
 
-    <form asp-controller="Account" asp-action="Login" method="post" class="form-stack" autocomplete="on">
+    <form asp-controller="Account" asp-action="Login" method="post" class="form-stack" autocomplete="on" data-login-form>
         <div asp-validation-summary="ModelOnly" class="validation-summary" role="alert"></div>
         <input type="hidden" asp-for="ReturnUrl" />
+        <input type="hidden" asp-for="CaptchaId" data-captcha-id />
 
         <div class="field">
             <label asp-for="Email"></label>
             <div class="input-with-icon">
                 @await Html.PartialAsync("_Icon", "user")
-                <input asp-for="Email" class="form-control" placeholder="name@boreymart.local" autocomplete="username" inputmode="email" autofocus />
+                <input asp-for="Email" class="form-control" placeholder="Email address or phone number" autocomplete="username" autofocus />
             </div>
             <span asp-validation-for="Email" class="field-error"></span>
         </div>
@@ -29,6 +30,20 @@
                 <input asp-for="Password" class="form-control" placeholder="Your password" autocomplete="current-password" />
             </div>
             <span asp-validation-for="Password" class="field-error"></span>
+        </div>
+
+        <div class="field">
+            <label asp-for="CaptchaAnswer"></label>
+            <div class="captcha-row">
+                <img class="captcha-image" src="@Model.CaptchaImage" alt="Security verification code" width="180" height="52" data-captcha-image />
+                <button type="button" class="btn btn-secondary btn-sm" data-captcha-refresh>
+                    @await Html.PartialAsync("_Icon", "refresh")
+                    <span>New code</span>
+                </button>
+            </div>
+            <input asp-for="CaptchaAnswer" class="form-control" placeholder="Type the 5 characters above" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12" inputmode="text" />
+            <span asp-validation-for="CaptchaAnswer" class="field-error"></span>
+            <p class="field-hint">Type the 5 characters exactly as shown. The code is case-insensitive and valid for 5 minutes.</p>
         </div>
 
         <label class="check-row">
@@ -50,3 +65,7 @@
         <p>No public sign-up. Accounts are issued by an administrator, and repeated failed attempts temporarily lock the account.</p>
     </div>
 </div>
+
+@section Scripts {
+    <script src="~/js/login.js" asp-append-version="true"></script>
+}

@@ -19,7 +19,7 @@
     </div>
 </div>
 
-<form asp-action="@(isEdit ? "Edit" : "Create")" asp-route-id="@(isEdit ? Model.Id : (int?)null)" method="post" class="form-layout">
+<form asp-action="@(isEdit ? "Edit" : "Create")" asp-route-id="@(isEdit ? Model.Id : (int?)null)" method="post" enctype="multipart/form-data" class="form-layout">
     <div asp-validation-summary="ModelOnly" class="validation-summary" role="alert"></div>
 
     <section class="card form-card" aria-labelledby="basics-heading">
@@ -59,6 +59,53 @@
                 @if (!hasActiveCategory)
                 {
                     <p class="field-hint field-hint-warning">There are no active categories. <a asp-controller="Categories" asp-action="Index">Create or reactivate a category</a> first.</p>
+                }
+            </div>
+
+            <div class="field field-span-2">
+                <label asp-for="BranchId"></label>
+                <select asp-for="BranchId" class="form-control">
+                    <option value="">All branches (shared stock)</option>
+                    @foreach (var branch in Model.Branches)
+                    {
+                        <option value="@branch.Id">@branch.Name@(branch.IsActive ? "" : " (inactive)")</option>
+                    }
+                </select>
+                <span asp-validation-for="BranchId" class="field-error"></span>
+                <p class="field-hint">Assign the product to one branch, or leave it shared so every branch can sell it.</p>
+            </div>
+        </div>
+    </section>
+
+    <section class="card form-card" aria-labelledby="photo-heading">
+        <div class="card-head">
+            <div>
+                <p class="eyebrow">Photo</p>
+                <h2 id="photo-heading">Product photo</h2>
+                <p class="card-subtitle">Shown on the checkout tiles so cashiers can spot items quickly. JPEG, PNG, WebP or GIF, up to 2 MB.</p>
+            </div>
+        </div>
+        <div class="product-photo-form">
+            @if (isEdit && !string.IsNullOrWhiteSpace(Model.ImagePath))
+            {
+                <img class="product-photo-preview" src="@Url.Content("~/" + Model.ImagePath)" alt="Current photo of @Model.Name" width="120" height="120" />
+            }
+            else
+            {
+                <span class="product-photo-placeholder" aria-hidden="true">
+                    @await Html.PartialAsync("_Icon", "image")
+                </span>
+            }
+            <div class="field">
+                <label asp-for="ImageFile"></label>
+                <input asp-for="ImageFile" type="file" class="form-control file-input" accept="image/jpeg,image/png,image/webp,image/gif" />
+                <p class="field-hint">@(isEdit && !string.IsNullOrWhiteSpace(Model.ImagePath) ? "Choose a new photo to replace the current one." : "Optional. A placeholder icon is shown when no photo is set.")</p>
+                @if (isEdit && !string.IsNullOrWhiteSpace(Model.ImagePath))
+                {
+                    <button type="submit" formaction="@Url.Action("RemoveImage", new { id = Model.Id })" formmethod="post" class="btn btn-sm btn-ghost-danger" data-confirm="Remove this product photo?">
+                        @await Html.PartialAsync("_Icon", "trash")
+                        <span>Remove photo</span>
+                    </button>
                 }
             </div>
         </div>

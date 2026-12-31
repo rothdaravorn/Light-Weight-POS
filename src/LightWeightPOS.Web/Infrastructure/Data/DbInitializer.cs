@@ -61,11 +61,47 @@ public static class DbInitializer
             logger.LogInformation("Seeded default store settings.");
         }
 
+        var mainBranch = await db.Branches.FirstOrDefaultAsync(b => b.Name == "Main Branch", cancellationToken);
+        if (mainBranch is null)
+        {
+            mainBranch = new Branch
+            {
+                Name = "Main Branch",
+                Description = "Head store",
+                Address = settings.Address,
+                IsActive = true,
+                CreatedAtUtc = now,
+                UpdatedAtUtc = now
+            };
+            db.Branches.Add(mainBranch);
+            logger.LogInformation("Seeded default main branch.");
+        }
+
+        if (!await db.Branches.AnyAsync(b => b.Name == "Tuol Kork Branch", cancellationToken))
+        {
+            db.Branches.Add(new Branch
+            {
+                Name = "Tuol Kork Branch",
+                Description = "Neighborhood counter",
+                Address = settings.Address,
+                IsActive = true,
+                CreatedAtUtc = now,
+                UpdatedAtUtc = now
+            });
+            logger.LogInformation("Seeded sample Tuol Kork branch.");
+        }
+
+        await db.SaveChangesAsync(cancellationToken);
+
         var catalogSeeded = false;
         if (!await db.Products.AnyAsync(cancellationToken))
         {
-            await SeedCatalogAndSalesAsync(db, settings, users, users[Roles.Administrator].Id, options.IncludeSampleSales, now, storeOptions.TimeZoneId, logger, cancellationToken);
+            await SeedCatalogAndSalesAsync(db, settings, users, mainBranch.Id, users[Roles.Administrator].Id, options.IncludeSampleSales, now, storeOptions.TimeZoneId, logger, cancellationToken);
             catalogSeeded = true;
+        }
+        else
+        {
+            await SyncSeedCatalogueAsync(db, mainBranch.Id, users[Roles.Administrator].Id, now, logger, cancellationToken);
         }
 
         logger.LogInformation(
@@ -147,6 +183,7 @@ public static class DbInitializer
         ApplicationDbContext db,
         StoreSettings settings,
         IReadOnlyDictionary<string, ApplicationUser> users,
+        long branchId,
         string adminUserId,
         bool includeSampleSales,
         DateTime nowUtc,
@@ -200,6 +237,8 @@ public static class DbInitializer
                 IsTaxable = seed.IsTaxable,
                 StockQuantity = openingStock,
                 ReorderThreshold = seed.ReorderThreshold,
+                ImagePath = SeedImagePath(seed.Sku),
+                BranchId = branchId,
                 IsActive = true,
                 CreatedAtUtc = openingUtc
             };
@@ -248,6 +287,7 @@ public static class DbInitializer
                 ReceiptNumber = draft.ReceiptNumber,
                 CheckoutToken = Guid.NewGuid(),
                 CashierId = cashier.Id,
+                BranchId = branchId,
                 CreatedAtUtc = draft.CreatedAtUtc,
                 Status = SaleStatus.Completed,
                 SubtotalKhr = pricing.SubtotalKhr,
@@ -332,6 +372,93 @@ public static class DbInitializer
             salesCreated,
             openingAdjustments.Count + adjustmentsBeforeSales);
     }
+
+    /// <summary>
+    /// Keeps an already-seeded development catalogue in sync with seed metadata:
+    /// fills missing product photos and adds products introduced in later seeds
+    /// without touching custom edits, prices, stock or historical sales.
+    /// </summary>
+    private static async Task SyncSeedCatalogueAsync(
+        ApplicationDbContext db,
+        long branchId,
+        string adminUserId,
+        DateTime nowUtc,
+        ILogger logger,
+        CancellationToken cancellationToken)
+    {
+        var categories = new Dictionary<string, Category>(StringComparer.OrdinalIgnoreCase);
+        foreach (var seedCategory in SeedCategories)
+        {
+            var existing = await db.Categories.FirstOrDefaultAsync(c => c.Name == seedCategory, cancellationToken);
+            if (existing is null)
+            {
+                existing = new Category { Name = seedCategory, IsActive = true, CreatedAtUtc = nowUtc };
+                db.Categories.Add(existing);
+            }
+
+            categories[seedCategory] = existing;
+        }
+
+        var addedProducts = 0;
+        var photosUpdated = 0;
+        foreach (var seed in SeedProducts)
+        {
+            var product = await db.Products.FirstOrDefaultAsync(p => p.Sku == seed.Sku, cancellationToken);
+            if (product is null)
+            {
+                product = new Product
+                {
+                    Name = seed.Name,
+                    Sku = seed.Sku,
+                    Barcode = seed.Barcode,
+                    Category = categories[seed.CategoryName],
+                    UnitPrice = seed.UnitPrice,
+                    CostPrice = seed.CostPrice,
+                    IsTaxable = seed.IsTaxable,
+                    StockQuantity = seed.StockQuantity,
+                    ReorderThreshold = seed.ReorderThreshold,
+                    ImagePath = SeedImagePath(seed.Sku),
+                    BranchId = branchId,
+                    IsActive = true,
+                    CreatedAtUtc = nowUtc
+                };
+                db.Products.Add(product);
+                addedProducts++;
+
+                if (seed.StockQuantity > 0)
+                {
+                    db.StockAdjustments.Add(new StockAdjustment
+                    {
+                        Product = product,
+                        QuantityChange = seed.StockQuantity,
+                        StockBefore = 0,
+                        StockAfter = seed.StockQuantity,
+                        Reason = InventoryReasons.OpeningStock,
+                        Note = "Seed catalogue sync (development seed).",
+                        AdjustedByUserId = adminUserId,
+                        CreatedAtUtc = nowUtc
+                    });
+                }
+            }
+            else if (string.IsNullOrWhiteSpace(product.ImagePath))
+            {
+                product.ImagePath = SeedImagePath(seed.Sku);
+                product.UpdatedAtUtc = nowUtc;
+                photosUpdated++;
+            }
+        }
+
+        if (addedProducts > 0 || photosUpdated > 0)
+        {
+            await db.SaveChangesAsync(cancellationToken);
+            logger.LogInformation(
+                "Synced seed catalogue: {AddedProducts} new products and {PhotosUpdated} product photos.",
+                addedProducts,
+                photosUpdated);
+        }
+    }
+
+    private static string SeedImagePath(string sku) => $"images/products/seed-{sku.ToLowerInvariant()}.png";
 
     private static Payment BuildSeedPayment(
         SampleSaleDraft draft,
@@ -490,6 +617,13 @@ public static class DbInitializer
         new("Koh Ker Coconut Water 1L", "BEV-COC-10", "8850001000028", "Beverages", 9000m, 6000m, true, 18, 6),
         new("Iced Lemon Tea 500ml", "BEV-ICE-50", "8850001000035", "Beverages", 3500m, 2200m, true, 36, 10),
         new("Khmer Black Coffee 250ml", "BEV-COF-25", "8850001000042", "Beverages", 4500m, 2800m, true, 24, 8),
+        new("Khmer Iced Coffee 250ml", "BEV-COF-ICE", "8850001000271", "Beverages", 5000m, 3200m, true, 30, 10),
+        new("Coconut Coffee 250ml", "BEV-COF-COC", "8850001000288", "Beverages", 5500m, 3500m, true, 24, 8),
+        new("Condensed Milk Coffee 250ml", "BEV-COF-MLK", "8850001000295", "Beverages", 5000m, 3200m, true, 30, 10),
+        new("Koh Ker Espresso Beans 250g", "BEV-COF-ESP", "8850001000301", "Beverages", 18500m, 13000m, true, 14, 5),
+        new("Mondulkiri Robusta Ground Coffee 250g", "BEV-COF-ROB", "8850001000318", "Beverages", 15500m, 10500m, true, 16, 6),
+        new("Ratanakiri Arabica Coffee Beans 250g", "BEV-COF-ARA", "8850001000325", "Beverages", 21500m, 15000m, true, 12, 5),
+        new("Khmer 3-in-1 Coffee Mix 20g x 20", "BEV-COF-3IN", "8850001000332", "Beverages", 14500m, 9800m, true, 28, 8),
         new("Soy Milk 300ml", "BEV-SOY-30", "8850001000059", "Beverages", 3500m, 2000m, true, 30, 10),
         new("Sting Energy Drink 330ml", "BEV-ENE-33", "8850001000066", "Beverages", 3500m, 2100m, true, 7, 10),
         new("Banana Chips 100g", "SNK-BAN-100", "8850001000073", "Snacks", 5000m, 3000m, true, 22, 8),

@@ -9,6 +9,7 @@ public sealed class SalesFilter
     public DateTime? FromDate { get; set; }
     public DateTime? ToDate { get; set; }
     public PaymentMethod? PaymentMethod { get; set; }
+    public long? BranchId { get; set; }
     public int Page { get; set; } = 1;
     public int PageSize { get; set; } = 12;
 }
@@ -23,7 +24,8 @@ public sealed record SaleListItem(
     PaymentMethod PaymentMethod,
     CurrencyCode PaymentCurrency,
     decimal TotalKhr,
-    decimal TotalUsd);
+    decimal TotalUsd,
+    string? BranchName = null);
 
 public sealed class SalesIndexData
 {
@@ -68,6 +70,8 @@ public sealed class ReceiptData
     public string StoreAddress { get; init; } = string.Empty;
     public string StorePhone { get; init; } = string.Empty;
     public string ReceiptFooter { get; init; } = string.Empty;
+    public string? LogoPath { get; init; }
+    public string? BranchName { get; init; }
 
     public IReadOnlyList<ReceiptItemData> Items { get; init; } = [];
     public decimal SubtotalKhr { get; init; }

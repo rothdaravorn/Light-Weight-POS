@@ -1,3 +1,4 @@
+using LightWeightPOS.Application.Branches;
 using LightWeightPOS.Application.Reports;
 using LightWeightPOS.Application.Sales;
 
@@ -9,6 +10,7 @@ public sealed class SalesIndexViewModel
     public required SalesFilter Filter { get; init; }
     public bool CanViewAll { get; init; }
     public string? DateError { get; init; }
+    public IReadOnlyList<BranchOption> Branches { get; init; } = [];
 }
 
 public sealed class ReportsRangeViewModel
@@ -17,4 +19,7 @@ public sealed class ReportsRangeViewModel
     public DateTime To { get; init; }
     public RangeReport? Report { get; init; }
     public string? Error { get; init; }
+    public long? BranchId { get; init; }
+    public string? BranchName { get; init; }
+    public IReadOnlyList<BranchOption> Branches { get; init; } = [];
 }

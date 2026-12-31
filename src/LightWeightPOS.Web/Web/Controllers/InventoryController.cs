@@ -1,5 +1,6 @@
 ﻿using LightWeightPOS.Web.Helpers;
 using System.Security.Claims;
+using LightWeightPOS.Application.Branches;
 using LightWeightPOS.Application.Inventory;
 using LightWeightPOS.Authorization;
 using LightWeightPOS.Web.ViewModels;
@@ -12,18 +13,21 @@ namespace LightWeightPOS.Web.Controllers;
 public sealed class InventoryController : AppController
 {
     private readonly InventoryService _inventory;
+    private readonly BranchService _branches;
 
-    public InventoryController(InventoryService inventory)
+    public InventoryController(InventoryService inventory, BranchService branches)
     {
         _inventory = inventory;
+        _branches = branches;
     }
 
     [HttpGet]
-    public async Task<IActionResult> Index(string? search, bool lowStock = false, int page = 1, CancellationToken cancellationToken = default)
+    public async Task<IActionResult> Index(string? search, long? branchId = null, bool lowStock = false, int page = 1, CancellationToken cancellationToken = default)
     {
         var filter = new InventoryFilter
         {
             Search = search,
+            BranchId = branchId is > 0 ? branchId : null,
             LowStockOnly = lowStock,
             Page = page < 1 ? 1 : page,
             PageSize = 12
@@ -32,7 +36,8 @@ public sealed class InventoryController : AppController
         var viewModel = new InventoryIndexViewModel
         {
             Overview = await _inventory.GetOverviewAsync(filter, cancellationToken),
-            Filter = filter
+            Filter = filter,
+            Branches = await _branches.GetOptionsAsync(cancellationToken: cancellationToken)
         };
 
         return View(viewModel);

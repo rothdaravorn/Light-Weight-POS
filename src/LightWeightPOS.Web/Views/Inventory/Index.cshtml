@@ -13,6 +13,7 @@
         RouteValues = new()
         {
             ["search"] = filter.Search,
+            ["branchId"] = filter.BranchId?.ToString(CultureInfo.InvariantCulture),
             ["lowStock"] = filter.LowStockOnly ? "true" : null
         }
     };
@@ -68,6 +69,16 @@
             <label for="inventory-search">Search stock</label>
             <input id="inventory-search" type="search" name="search" value="@filter.Search" class="form-control" placeholder="Product name, SKU or barcode" />
         </div>
+        <div class="field">
+            <label for="inventory-branch">Branch</label>
+            <select id="inventory-branch" name="branchId" class="form-control">
+                <option value="">All branches</option>
+                @foreach (var branch in Model.Branches)
+                {
+                    <option value="@branch.Id" selected="@(filter.BranchId == branch.Id)">@branch.Name@(branch.IsActive ? "" : " (inactive)")</option>
+                }
+            </select>
+        </div>
         <label class="check-row filter-check">
             <input type="checkbox" name="lowStock" value="true" class="form-check-input" checked="@filter.LowStockOnly" />
             <span><strong>Low stock only</strong><small>Active products at or below reorder level</small></span>
@@ -107,6 +118,7 @@
                     <tr>
                         <th scope="col">Product</th>
                         <th scope="col">Category</th>
+                        <th scope="col">Branch</th>
                         <th scope="col" class="num">On hand</th>
                         <th scope="col" class="num">Reorder at</th>
                         <th scope="col" class="num">Unit cost</th>
@@ -129,6 +141,16 @@
                                 </div>
                             </td>
                             <td>@row.CategoryName</td>
+                            <td>
+                                @if (string.IsNullOrWhiteSpace(row.BranchName))
+                                {
+                                    <span class="badge badge-neutral">All branches</span>
+                                }
+                                else
+                                {
+                                    <span>@row.BranchName</span>
+                                }
+                            </td>
                             <td class="num"><strong class="stock-number">@Display.Number(row.StockQuantity)</strong></td>
                             <td class="num">@Display.Number(row.ReorderThreshold)</td>
                             <td class="num">@Display.Khr(row.CostPriceKhr)</td>

@@ -12,6 +12,7 @@ public sealed class ProductFilter
 {
     public string? Search { get; set; }
     public int? CategoryId { get; set; }
+    public long? BranchId { get; set; }
     public bool? IsActive { get; set; }
     public bool LowStockOnly { get; set; }
     public int Page { get; set; } = 1;
@@ -30,7 +31,10 @@ public sealed record ProductListItem(
     int StockQuantity,
     int ReorderThreshold,
     bool IsActive,
-    bool CategoryIsActive);
+    bool CategoryIsActive,
+    string? ImagePath,
+    long? BranchId,
+    string? BranchName);
 
 public sealed record ProductEditData(
     int Id,
@@ -47,7 +51,10 @@ public sealed record ProductEditData(
     bool IsTaxable,
     int StockQuantity,
     int ReorderThreshold,
-    bool IsActive);
+    bool IsActive,
+    string? ImagePath,
+    long? BranchId,
+    string? BranchName);
 
 public sealed class ProductCommand
 {
@@ -56,6 +63,7 @@ public sealed class ProductCommand
     public string Sku { get; set; } = string.Empty;
     public string Barcode { get; set; } = string.Empty;
     public int CategoryId { get; set; }
+    public long? BranchId { get; set; }
     public decimal UnitPriceKhr { get; set; }
     public decimal CostPriceKhr { get; set; }
     public bool IsTaxable { get; set; } = true;
@@ -106,6 +114,12 @@ public sealed partial class ProductService
             query = query.Where(p => p.CategoryId == filter.CategoryId.Value);
         }
 
+        if (filter.BranchId is > 0)
+        {
+            // Shared products (no branch) are stocked by every branch.
+            query = query.Where(p => p.BranchId == filter.BranchId.Value || p.BranchId == null);
+        }
+
         if (filter.IsActive is { } active)
         {
             query = query.Where(p => p.IsActive == active);
@@ -138,7 +152,10 @@ public sealed partial class ProductService
                 p.IsTaxable,
                 p.StockQuantity,
                 p.ReorderThreshold,
-                p.IsActive
+                p.IsActive,
+                p.ImagePath,
+                p.BranchId,
+                BranchName = p.Branch != null ? p.Branch.Name : null
             })
             .ToListAsync(cancellationToken);
 
@@ -154,7 +171,10 @@ public sealed partial class ProductService
             p.StockQuantity,
             p.ReorderThreshold,
             p.IsActive,
-            p.CategoryIsActive)).ToList();
+            p.CategoryIsActive,
+            p.ImagePath,
+            p.BranchId,
+            p.BranchName)).ToList();
 
         return new PagedResult<ProductListItem>(items, page, pageSize, totalCount);
     }
@@ -179,7 +199,10 @@ public sealed partial class ProductService
                 p.IsTaxable,
                 p.StockQuantity,
                 p.ReorderThreshold,
-                p.IsActive))
+                p.IsActive,
+                p.ImagePath,
+                p.BranchId,
+                p.Branch != null ? p.Branch.Name : null))
             .FirstOrDefaultAsync(cancellationToken);
     }
 
@@ -203,6 +226,7 @@ public sealed partial class ProductService
                     Sku = NormalizeCode(command.Sku),
                     Barcode = NormalizeCode(command.Barcode),
                     CategoryId = command.CategoryId,
+                    BranchId = command.BranchId is > 0 ? command.BranchId : null,
                     UnitPrice = Money.RoundKhr(command.UnitPriceKhr),
                     CostPrice = Money.RoundKhr(command.CostPriceKhr),
                     IsTaxable = command.IsTaxable,
@@ -259,6 +283,7 @@ public sealed partial class ProductService
         product.Sku = NormalizeCode(command.Sku);
         product.Barcode = NormalizeCode(command.Barcode);
         product.CategoryId = command.CategoryId;
+        product.BranchId = command.BranchId is > 0 ? command.BranchId : null;
         product.UnitPrice = Money.RoundKhr(command.UnitPriceKhr);
         product.CostPrice = Money.RoundKhr(command.CostPriceKhr);
         product.IsTaxable = command.IsTaxable;
@@ -343,6 +368,12 @@ public sealed partial class ProductService
         else if (!await _db.Categories.AnyAsync(c => c.Id == command.CategoryId && c.IsActive, cancellationToken))
         {
             Add(nameof(command.CategoryId), "Choose an active category.");
+        }
+
+        if (command.BranchId is not null &&
+            !await _db.Branches.AnyAsync(b => b.Id == command.BranchId.Value, cancellationToken))
+        {
+            Add(nameof(command.BranchId), "Choose a valid branch, or leave it shared across all branches.");
         }
 
         if (command.UnitPriceKhr is <= 0m or > MaxMoneyKhr)

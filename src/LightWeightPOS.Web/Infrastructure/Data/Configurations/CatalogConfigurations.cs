@@ -30,6 +30,7 @@ public sealed class ProductConfiguration : IEntityTypeConfiguration<Product>
         builder.Property(p => p.Name).HasMaxLength(120).IsRequired();
         builder.Property(p => p.Sku).HasMaxLength(32).IsRequired();
         builder.Property(p => p.Barcode).HasMaxLength(32).IsRequired();
+        builder.Property(p => p.ImagePath).HasMaxLength(255);
 
         builder.Property(p => p.UnitPrice).HasPrecision(18, 0).IsRequired();
         builder.Property(p => p.CostPrice).HasPrecision(18, 0).IsRequired();
@@ -45,10 +46,16 @@ public sealed class ProductConfiguration : IEntityTypeConfiguration<Product>
         builder.HasIndex(p => p.Name);
         builder.HasIndex(p => p.IsActive);
         builder.HasIndex(p => new { p.IsActive, p.StockQuantity, p.ReorderThreshold });
+        builder.HasIndex(p => p.BranchId);
 
         builder.HasOne(p => p.Category)
             .WithMany(c => c.Products)
             .HasForeignKey(p => p.CategoryId)
             .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasOne(p => p.Branch)
+            .WithMany()
+            .HasForeignKey(p => p.BranchId)
+            .OnDelete(DeleteBehavior.SetNull);
     }
 }

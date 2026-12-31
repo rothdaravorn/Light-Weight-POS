@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using LightWeightPOS.Application.Branches;
 using LightWeightPOS.Application.Categories;
 using LightWeightPOS.Application.Common;
 using LightWeightPOS.Application.Products;
@@ -10,6 +11,7 @@ public sealed class ProductIndexViewModel
     public required PagedResult<ProductListItem> Products { get; init; }
     public required ProductFilter Filter { get; init; }
     public required IReadOnlyList<CategoryOption> Categories { get; init; }
+    public IReadOnlyList<BranchOption> Branches { get; init; } = [];
 }
 
 public sealed class ProductFormViewModel
@@ -37,6 +39,9 @@ public sealed class ProductFormViewModel
     [Display(Name = "Category")]
     public int CategoryId { get; set; }
 
+    [Display(Name = "Branch")]
+    public long? BranchId { get; set; }
+
     [Range(typeof(decimal), "1", "1000000000", ErrorMessage = "Enter a unit price greater than 0.")]
     [Display(Name = "Unit price (KHR)")]
     public decimal UnitPriceKhr { get; set; }
@@ -60,6 +65,11 @@ public sealed class ProductFormViewModel
     public bool IsActive { get; set; } = true;
     public int CurrentStock { get; set; }
     public IReadOnlyList<CategoryOption> Categories { get; set; } = [];
+    public IReadOnlyList<BranchOption> Branches { get; set; } = [];
+
+    [Display(Name = "Product photo (optional)")]
+    public IFormFile? ImageFile { get; set; }
+    public string? ImagePath { get; set; }
 }
 
 public sealed class CategoryIndexViewModel

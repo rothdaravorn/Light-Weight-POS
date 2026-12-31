@@ -39,6 +39,12 @@ public sealed class SalesService
             query = query.Where(s => s.CashierId == cashierId);
         }
 
+        if (filter.BranchId is > 0)
+        {
+            var branchId = filter.BranchId.Value;
+            query = query.Where(s => s.BranchId == branchId);
+        }
+
         var term = (filter.Search ?? string.Empty).Trim();
         if (term.Length > 0)
         {
@@ -90,7 +96,8 @@ public sealed class SalesService
                 PaymentMethod = s.Payment!.Method,
                 PaymentCurrency = s.Payment.Currency,
                 s.TotalKhr,
-                s.TotalUsd
+                s.TotalUsd,
+                BranchName = s.Branch != null ? s.Branch.Name : null
             })
             .ToListAsync(cancellationToken);
 
@@ -104,7 +111,8 @@ public sealed class SalesService
             s.PaymentMethod,
             s.PaymentCurrency,
             s.TotalKhr,
-            s.TotalUsd)).ToList();
+            s.TotalUsd,
+            s.BranchName)).ToList();
 
         return new SalesIndexData
         {
@@ -126,6 +134,7 @@ public sealed class SalesService
             .Include(s => s.Items)
             .Include(s => s.Payment)
             .Include(s => s.Cashier)
+            .Include(s => s.Branch)
             .FirstOrDefaultAsync(s => s.Id == saleId, cancellationToken);
 
         if (sale is null)
@@ -157,6 +166,8 @@ public sealed class SalesService
             StoreAddress = settings.Address,
             StorePhone = settings.Phone,
             ReceiptFooter = settings.ReceiptFooter,
+            LogoPath = settings.LogoPath,
+            BranchName = sale.Branch?.Name,
             Items = sale.Items
                 .OrderBy(i => i.Id)
                 .Select(i => new ReceiptItemData(i.ProductName, i.Sku, i.Quantity, i.UnitPriceKhr, i.LineTotalKhr, i.IsTaxable))

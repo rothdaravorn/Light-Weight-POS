@@ -1,0 +1,107 @@
+@model BranchIndexViewModel
+@{
+    ViewData["Title"] = "Branches";
+}
+
+<div class="page-head">
+    <div>
+        <p class="eyebrow">Administration</p>
+        <h1>Branches</h1>
+        <p class="page-subtitle">Manage the branches the business operates under one company. Branch records are kept for reference and future reporting; store settings apply company-wide.</p>
+    </div>
+</div>
+
+<div class="detail-grid branch-grid">
+    <section class="card form-card" aria-labelledby="branch-list-heading">
+        <div class="card-head">
+            <div>
+                <h2 id="branch-list-heading">Branch list</h2>
+                <p class="card-subtitle">@Model.Branches.Count @(Model.Branches.Count == 1 ? "branch" : "branches") · @Model.Branches.Count(b => b.IsActive) active</p>
+            </div>
+        </div>
+
+        @if (Model.Branches.Count == 0)
+        {
+            <div class="empty-state">
+                <span class="empty-icon">@await Html.PartialAsync("_Icon", "building")</span>
+                <h3>No branches yet</h3>
+                <p>Add your first branch using the form on the right.</p>
+            </div>
+        }
+        else
+        {
+            <div class="table-wrap">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th scope="col">Branch</th>
+                            <th scope="col">Status</th>
+                            <th scope="col" class="col-actions"><span class="sr-only">Actions</span></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var branch in Model.Branches)
+                        {
+                            <tr>
+                                <td>
+                                    <div class="item-cell">
+                                        <strong>@branch.Name</strong>
+                                        @if (!string.IsNullOrWhiteSpace(branch.Description))
+                                        {
+                                            <small>@branch.Description</small>
+                                        }
+                                        @if (!string.IsNullOrWhiteSpace(branch.Address))
+                                        {
+                                            <small>@branch.Address</small>
+                                        }
+                                    </div>
+                                </td>
+                                <td><span class="badge @(branch.IsActive ? "badge-success" : "badge-neutral")">@(branch.IsActive ? "Active" : "Inactive")</span></td>
+                                <td class="col-actions">
+                                    <form asp-action="ToggleActive" asp-route-id="@branch.Id" method="post">
+                                        <button type="submit" class="btn btn-sm @(branch.IsActive ? "btn-ghost-danger" : "btn-secondary")">
+                                            @(branch.IsActive ? "Deactivate" : "Reactivate")
+                                        </button>
+                                    </form>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </section>
+
+    <section class="card form-card" aria-labelledby="branch-add-heading">
+        <div class="card-head">
+            <div>
+                <p class="eyebrow">New branch</p>
+                <h2 id="branch-add-heading">Add a branch</h2>
+            </div>
+        </div>
+        <form asp-action="Create" method="post" class="form-stack">
+            <div asp-validation-summary="ModelOnly" class="validation-summary" role="alert"></div>
+            <div class="field">
+                <label asp-for="NewBranch.Name"></label>
+                <input asp-for="NewBranch.Name" class="form-control" maxlength="100" autocomplete="organization" />
+                <span asp-validation-for="NewBranch.Name" class="field-error"></span>
+            </div>
+            <div class="field">
+                <label asp-for="NewBranch.Description"></label>
+                <input asp-for="NewBranch.Description" class="form-control" maxlength="255" />
+                <span asp-validation-for="NewBranch.Description" class="field-error"></span>
+            </div>
+            <div class="field">
+                <label asp-for="NewBranch.Address"></label>
+                <input asp-for="NewBranch.Address" class="form-control" maxlength="255" autocomplete="street-address" />
+                <span asp-validation-for="NewBranch.Address" class="field-error"></span>
+            </div>
+            <div class="form-actions">
+                <button type="submit" class="btn btn-accent">
+                    @await Html.PartialAsync("_Icon", "plus")
+                    <span>Add branch</span>
+                </button>
+            </div>
+        </form>
+    </section>
+</div>

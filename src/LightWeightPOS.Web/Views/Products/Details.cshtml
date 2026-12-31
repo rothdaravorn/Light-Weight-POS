@@ -14,10 +14,14 @@
             <span>All products</span>
         </a>
         <div class="title-row">
+            @if (!string.IsNullOrWhiteSpace(Model.ImagePath))
+            {
+                <img class="product-photo-thumb" src="@Url.Content("~/" + Model.ImagePath)" alt="Photo of @Model.Name" width="48" height="48" />
+            }
             <h1>@Model.Name</h1>
             <span class="badge @(Model.IsActive ? "badge-success" : "badge-neutral")">@(Model.IsActive ? "Active" : "Inactive")</span>
         </div>
-        <p class="page-subtitle">@Model.CategoryName · SKU @Model.Sku · Barcode @Model.Barcode</p>
+        <p class="page-subtitle">@Model.CategoryName · @(string.IsNullOrWhiteSpace(Model.BranchName) ? "All branches" : Model.BranchName) · SKU @Model.Sku · Barcode @Model.Barcode</p>
     </div>
     @if (isManagement)
     {

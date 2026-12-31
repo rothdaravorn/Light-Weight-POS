@@ -100,7 +100,15 @@
                                     </div>
                                 </div>
                             </td>
-                            <td>@user.Email</td>
+                            <td>
+                                <div class="item-cell">
+                                    <span>@user.Email</span>
+                                    @if (!string.IsNullOrWhiteSpace(user.Phone))
+                                    {
+                                        <small>@user.Phone</small>
+                                    }
+                                </div>
+                            </td>
                             <td><span class="@RoleBadgeClass(user.Role)">@user.Role</span></td>
                             <td><span class="badge @(user.IsActive ? "badge-success" : "badge-neutral")">@(user.IsActive ? "Active" : "Inactive")</span></td>
                             <td class="nowrap">@user.CreatedAtLocal</td>

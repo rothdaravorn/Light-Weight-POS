@@ -11,6 +11,10 @@ public sealed class Product
     public int CategoryId { get; set; }
     public Category Category { get; set; } = null!;
 
+    /// <summary>Optional home branch. Null means the product is shared across all branches.</summary>
+    public long? BranchId { get; set; }
+    public Branch? Branch { get; set; }
+
     /// <summary>Selling price in KHR (whole riel), the base currency of the store.</summary>
     public decimal UnitPrice { get; set; }
 
@@ -30,6 +34,9 @@ public sealed class Product
 
     public DateTime CreatedAtUtc { get; set; }
     public DateTime? UpdatedAtUtc { get; set; }
+
+    /// <summary>Optional image path (relative to wwwroot) shown on checkout product cards.</summary>
+    public string? ImagePath { get; set; }
 
     /// <summary>SQL Server rowversion used as an optimistic concurrency token.</summary>
     public byte[] RowVersion { get; set; } = [];

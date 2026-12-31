@@ -1,4 +1,5 @@
-﻿using LightWeightPOS.Application.Categories;
+﻿using LightWeightPOS.Application.Branches;
+using LightWeightPOS.Application.Categories;
 using LightWeightPOS.Application.Payments;
 using LightWeightPOS.Application.Settings;
 using LightWeightPOS.Authorization;
@@ -13,12 +14,14 @@ public sealed class CheckoutController : Controller
 {
     private readonly StoreSettingsService _settings;
     private readonly CategoryService _categories;
+    private readonly BranchService _branches;
     private readonly ICardPaymentGateway _cardGateway;
 
-    public CheckoutController(StoreSettingsService settings, CategoryService categories, ICardPaymentGateway cardGateway)
+    public CheckoutController(StoreSettingsService settings, CategoryService categories, BranchService branches, ICardPaymentGateway cardGateway)
     {
         _settings = settings;
         _categories = categories;
+        _branches = branches;
         _cardGateway = cardGateway;
     }
 
@@ -26,8 +29,11 @@ public sealed class CheckoutController : Controller
     public async Task<IActionResult> Index(CancellationToken cancellationToken)
     {
         var settings = await _settings.GetAsync(cancellationToken);
+        var branches = await _branches.GetOptionsAsync(activeOnly: true, cancellationToken: cancellationToken);
         var viewModel = new CheckoutPageViewModel
         {
+            Branches = branches,
+            SelectedBranchId = branches.FirstOrDefault()?.Id,
             Categories = await _categories.GetOptionsAsync(includeInactive: false, cancellationToken),
             ExchangeRateKhrPerUsd = settings.ExchangeRateKhrPerUsd,
             TaxRatePercent = settings.TaxRatePercent,

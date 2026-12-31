@@ -44,9 +44,48 @@ public sealed class SqlServerTransactionCoordinator : ITransactionCoordinator
     }
 }
 
+/// <summary>Development-only coordinator used when the app runs on the EF InMemory provider.</summary>
+public sealed class InMemoryTransactionCoordinator : ITransactionCoordinator
+{
+    private static readonly SemaphoreSlim Gate = new(1, 1);
+
+    public async Task<T> ExecuteAsync<T>(Func<Task<T>> operation, CancellationToken cancellationToken = default)
+    {
+        await Gate.WaitAsync(cancellationToken);
+        try
+        {
+            return await operation();
+        }
+        finally
+        {
+            Gate.Release();
+        }
+    }
+}
+
 public interface IReceiptNumberGenerator
 {
-    Task<string> NextAsync(DateTime utcNow, string receiptPrefix, CancellationToken cancellationToken = default);
+    Task<string> NextAsync(DateTime utcNow, string receiptPrefix, CancellationToken cancellationToken = default, string? receiptNumberFormat = null);
+}
+
+/// <summary>Development-only receipt generator used when the app runs on the EF InMemory provider.</summary>
+public sealed class InMemoryReceiptNumberGenerator : IReceiptNumberGenerator
+{
+    private readonly StoreOptions _storeOptions;
+    private long _sequence;
+
+    public InMemoryReceiptNumberGenerator(IOptions<StoreOptions> storeOptions)
+    {
+        _storeOptions = storeOptions.Value;
+    }
+
+    public Task<string> NextAsync(DateTime utcNow, string receiptPrefix, CancellationToken cancellationToken = default, string? receiptNumberFormat = null)
+    {
+        var sequenceValue = Interlocked.Increment(ref _sequence);
+        var timeZone = TimeZoneHelper.Resolve(_storeOptions.TimeZoneId);
+        var localDate = TimeZoneHelper.ToLocal(utcNow, timeZone);
+        return Task.FromResult(Settings.ReceiptNumberFormatter.Format(receiptNumberFormat, receiptPrefix, localDate, sequenceValue));
+    }
 }
 
 /// <summary>Uses a SQL Server sequence so receipt numbers stay unique under concurrent checkouts.</summary>
@@ -61,7 +100,7 @@ public sealed class SqlReceiptNumberGenerator : IReceiptNumberGenerator
         _storeOptions = storeOptions.Value;
     }
 
-    public async Task<string> NextAsync(DateTime utcNow, string receiptPrefix, CancellationToken cancellationToken = default)
+    public async Task<string> NextAsync(DateTime utcNow, string receiptPrefix, CancellationToken cancellationToken = default, string? receiptNumberFormat = null)
     {
         // NEXT VALUE FOR is not allowed inside a derived table/subquery, which is how EF wraps
         // SqlQueryRaw results (SELECT TOP(2) ... FROM (...)), so execute it as a scalar command on
@@ -83,8 +122,7 @@ public sealed class SqlReceiptNumberGenerator : IReceiptNumberGenerator
             var sequenceValue = Convert.ToInt64(scalar);
             var timeZone = TimeZoneHelper.Resolve(_storeOptions.TimeZoneId);
             var localDate = TimeZoneHelper.ToLocal(utcNow, timeZone);
-            var prefix = Settings.StoreSettingsDefaults.NormalizePrefix(receiptPrefix);
-            return $"{prefix}-{localDate:yyyyMMdd}-{sequenceValue:000000}";
+            return Settings.ReceiptNumberFormatter.Format(receiptNumberFormat, receiptPrefix, localDate, sequenceValue);
         }
         finally
         {

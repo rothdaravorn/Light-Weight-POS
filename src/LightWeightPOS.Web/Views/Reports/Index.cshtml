@@ -25,7 +25,7 @@
     <div>
         <p class="eyebrow">Store pulse</p>
         <h1>Dashboard</h1>
-        <p class="page-subtitle">Daily and monthly sales at a glance. Figures come from completed sales, grouped by business date in the store's time zone. Amounts are shown in KHR with USD equivalents.</p>
+        <p class="page-subtitle">Daily and monthly sales at a glance. Figures come from completed sales@(string.IsNullOrWhiteSpace(Model.BranchFilterName) ? string.Empty : $" at {Model.BranchFilterName}"), grouped by business date in the store's time zone. Amounts are shown in KHR with USD equivalents.</p>
         <p class="meta-line">@await Html.PartialAsync("_Icon", "info") <span>@Model.LocalTodayLabel · updated @Model.GeneratedAtLocalLabel</span></p>
     </div>
     <div class="page-actions">
@@ -33,12 +33,34 @@
             @await Html.PartialAsync("_Icon", "receipt")
             <span>Sales history</span>
         </a>
-        <a class="btn btn-accent" asp-action="Range">
+        <a class="btn btn-accent" asp-action="Range" asp-route-branchId="@Model.BranchFilterId">
             @await Html.PartialAsync("_Icon", "chart")
             <span>Date-range report</span>
         </a>
     </div>
 </div>
+
+<section class="card filter-card" aria-label="Filter dashboard by branch">
+    <form asp-controller="Reports" asp-action="Index" method="get" class="filter-bar filter-bar-report">
+        <div class="field">
+            <label for="dashboard-branch">Branch</label>
+            <select id="dashboard-branch" name="branchId" class="form-control">
+                <option value="">All branches</option>
+                @foreach (var branch in Model.Branches)
+                {
+                    <option value="@branch.Id" selected="@(Model.BranchFilterId == branch.Id)">@branch.Name@(branch.IsActive ? "" : " (inactive)")</option>
+                }
+            </select>
+        </div>
+        <div class="filter-actions">
+            <button type="submit" class="btn btn-primary">
+                @await Html.PartialAsync("_Icon", "search")
+                <span>Apply branch</span>
+            </button>
+            <a class="btn btn-ghost" asp-action="Index">All branches</a>
+        </div>
+    </form>
+</section>
 
 <div class="kpi-grid kpi-grid-4">
     <section class="card kpi-card kpi-card-accent" aria-label="Today's sales">

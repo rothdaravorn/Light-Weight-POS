@@ -49,12 +49,20 @@ if (!LightWeightPOS.Application.Common.TimeZoneHelper.IsValidTimeZone(storeTimeZ
 // ---------------------------------------------------------------------------
 // Persistence
 // ---------------------------------------------------------------------------
-builder.Services.AddDbContext<ApplicationDbContext>(options =>
-    options.UseSqlServer(connectionString, sqlServer =>
-    {
-        sqlServer.MigrationsAssembly(typeof(ApplicationDbContext).Assembly.FullName);
-        sqlServer.CommandTimeout(30);
-    }));
+var useInMemory = string.Equals(builder.Configuration["Database:Provider"], "InMemory", StringComparison.OrdinalIgnoreCase);
+if (useInMemory)
+{
+    builder.Services.AddDbContext<ApplicationDbContext>(options => options.UseInMemoryDatabase("BoreyMartPosDev"));
+}
+else
+{
+    builder.Services.AddDbContext<ApplicationDbContext>(options =>
+        options.UseSqlServer(connectionString, sqlServer =>
+        {
+            sqlServer.MigrationsAssembly(typeof(ApplicationDbContext).Assembly.FullName);
+            sqlServer.CommandTimeout(30);
+        }));
+}
 
 // ---------------------------------------------------------------------------
 // Identity: roles, lockout, strong passwords and cookie hardening
@@ -80,6 +88,9 @@ builder.Services
     .AddEntityFrameworkStores<ApplicationDbContext>()
     .AddClaimsPrincipalFactory<ApplicationUserClaimsPrincipalFactory>()
     .AddDefaultTokenProviders();
+
+builder.Services.AddSingleton<LightWeightPOS.Application.Security.SecurityPolicyStore>();
+builder.Services.AddSingleton<Microsoft.Extensions.Options.IOptions<Microsoft.AspNetCore.Identity.IdentityOptions>, LightWeightPOS.Application.Security.DynamicIdentityOptions>();
 
 builder.Services.Configure<SecurityStampValidatorOptions>(options =>
 {
@@ -184,12 +195,26 @@ builder.Services.AddScoped<CategoryService>();
 builder.Services.AddScoped<InventoryService>();
 builder.Services.AddScoped<SalesService>();
 builder.Services.AddScoped<ReportService>();
+builder.Services.AddScoped<LightWeightPOS.Application.Audit.AuditService>();
+builder.Services.AddScoped<LightWeightPOS.Application.Branches.BranchService>();
+builder.Services.AddScoped<LightWeightPOS.Application.Products.ProductImageService>();
+builder.Services.AddScoped<LightWeightPOS.Application.Settings.StoreLogoService>();
+builder.Services.AddMemoryCache(); // CAPTCHA challenge cache
+builder.Services.AddSingleton<LightWeightPOS.Application.Security.ICaptchaService, LightWeightPOS.Application.Security.CaptchaService>();
 
 builder.Services.AddSingleton<IQrCodeRenderer, QRCoderRenderer>();
 // Replace this registration with a real gateway implementation when a card acquirer is connected.
 builder.Services.AddSingleton<ICardPaymentGateway, ManualCardTerminalGateway>();
-builder.Services.AddScoped<ITransactionCoordinator, SqlServerTransactionCoordinator>();
-builder.Services.AddScoped<IReceiptNumberGenerator, SqlReceiptNumberGenerator>();
+if (useInMemory)
+{
+    builder.Services.AddSingleton<ITransactionCoordinator, InMemoryTransactionCoordinator>();
+    builder.Services.AddSingleton<IReceiptNumberGenerator, InMemoryReceiptNumberGenerator>();
+}
+else
+{
+    builder.Services.AddScoped<ITransactionCoordinator, SqlServerTransactionCoordinator>();
+    builder.Services.AddScoped<IReceiptNumberGenerator, SqlReceiptNumberGenerator>();
+}
 
 var app = builder.Build();
 
@@ -200,7 +225,14 @@ if (builder.Configuration.GetValue<bool>("Database:MigrateOnStartup"))
 {
     using var migrationScope = app.Services.CreateScope();
     var db = migrationScope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-    await db.Database.MigrateAsync();
+    if (useInMemory)
+    {
+        await db.Database.EnsureCreatedAsync();
+    }
+    else
+    {
+        await db.Database.MigrateAsync();
+    }
     app.Logger.LogInformation("Database migrations applied.");
 }
 

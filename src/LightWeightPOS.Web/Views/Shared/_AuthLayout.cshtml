@@ -7,7 +7,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#14503c" />
-    <title>@(string.IsNullOrWhiteSpace(title) ? "Borey Mart POS" : $"{title} · Borey Mart POS")</title>
+    <title>@(string.IsNullOrWhiteSpace(title) ? "Light Weight POS" : $"{title} · Light Weight POS")</title>
     <link rel="icon" href="~/favicon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
     @await RenderSectionAsync("Styles", required: false)
@@ -17,14 +17,14 @@
     <partial name="_SvgSprite" />
 
     <main class="auth-shell" id="auth-content">
-        <section class="auth-brand-panel" aria-label="About Borey Mart POS">
-            <a class="brand brand-auth" href="/" aria-label="Borey Mart POS home">
+        <section class="auth-brand-panel" aria-label="About Light Weight POS">
+            <a class="brand brand-auth" href="/" aria-label="Light Weight POS home">
                 <span class="brand-mark" aria-hidden="true">
                     <svg viewBox="0 0 24 24" fill="none"><use href="#icon-store"></use></svg>
                 </span>
                 <span class="brand-text">
                     <strong>Borey Mart</strong>
-                    <small>Neighborhood POS</small>
+                    <small>Light Weight POS</small>
                 </span>
             </a>
 
@@ -57,7 +57,7 @@
     </main>
 
     <noscript>
-        <p class="noscript-banner">Borey Mart POS needs JavaScript for sign-in and checkout. Enable JavaScript in your browser and reload this page.</p>
+        <p class="noscript-banner">Light Weight POS needs JavaScript for sign-in and checkout. Enable JavaScript in your browser and reload this page.</p>
     </noscript>
     <script src="~/js/app.js" asp-append-version="true"></script>
     @await RenderSectionAsync("Scripts", required: false)
